@@ -36,6 +36,7 @@ footer{text-align:center;font-size:.8rem;color:#667;padding:18px}
 .m1{background:#ffe3e3;border-color:#e03131}.m2{background:#d3f9d8;border-color:#2f9e44}.m3{background:#d0ebff;border-color:#1971c2}
 @media(max-width:600px){.slot{min-width:70px;font-size:.75rem}.tg{font-size:.78rem;padding:2px 6px}}
 @media print{header .who{display:block!important}.card{box-shadow:none;border:1px solid #ddd;break-inside:avoid}#res{display:block!important}header,.m1,.m2,.m3,.slot{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.locked .tg,.locked .slot,.locked .box{pointer-events:none}.locked .bank{opacity:.5}button.b:disabled{opacity:.55;cursor:not-allowed}
 header{position:relative}
 .lang{display:flex;gap:4px;position:absolute;top:12px;right:14px}
 .lang button{background:transparent;border:2px solid #fff;color:#fff;border-radius:14px;padding:3px 10px;font-weight:800;cursor:pointer;font-size:.9rem;font-family:inherit}
@@ -50,7 +51,7 @@ header{position:relative}
 <header><p class="eb">Tecnología y Digitalización · 1º ESO · Mecanismos · Trabajo final</p><h1>🗺️ Trabajo: El mapa de la bici</h1>
 <div class="who"><input id="nom" placeholder="Nombre y apellidos"><input id="gru" placeholder="Grupo (ej.: 1º ESO B)"></div></header>
 <main>
-<div class="card key noprint"><b>Cómo se juega:</b> toca una <b>etiqueta</b> y después toca el <b>hueco</b> donde va (con ratón también puedes <b>arrastrarla</b>). Para quitar una etiqueta, tócala otra vez. Cuando acabes, pulsa <b>Comprobar</b>.
+<div class="card key noprint"><b>Cómo se juega:</b> toca una <b>etiqueta</b> y después toca el <b>hueco</b> donde va (con ratón también puedes <b>arrastrarla</b>). Para quitar una etiqueta, tócala otra vez. Cuando acabes, pulsa <b>Comprobar</b>. Tienes <b>2 intentos</b> en cada reto.
 <table style="margin-top:8px"><tr><th>Se evalúa</th><th>Puntos</th></tr><tr><td>Reto 1: las piezas de la bici</td><td>3</td></tr><tr><td>Reto 2: motriz, mecanismo y receptor</td><td>2</td></tr><tr><td>Reto 3: tu bici en la libreta</td><td>2</td></tr><tr><td>Actitud y trabajo en clase</td><td>3</td></tr></table></div>
 
 <div class="card act" id="r1"><h4>🚲 Reto 1. Coloca las piezas en la bici</h4>
@@ -102,21 +103,39 @@ $$('.slot,.drop').forEach(z=>{z.onclick=()=>put(selT,z);z.ondragover=e=>e.preven
 $$('.box').forEach(b=>b.onclick=e=>{if(e.target.closest('.tg'))return;put(selT,b.querySelector('.drop'))});
 const tries=[0,0];
 $('#k1').onclick=()=>{tries[0]++;let ok=0;$$('.slot').forEach(s=>{const t=s.querySelector('.tg');const b=t&&t.dataset.i===s.dataset.i;if(b)ok++;s.classList.toggle('ok',!!b);s.classList.toggle('ko',!b)});
- $('#f1').innerHTML=(ok==8?'🎉 ¡Perfecto! ':'')+'Has acertado <b>'+ok+' de 8</b>.'+(ok<8?' Cambia las que están en rojo.':'');$('#f1').style.color=ok==8?'var(--ok)':'var(--ko)';$('#a1').textContent=ok+' / 8';$('#i1').textContent=tries[0]};
+ $('#f1').innerHTML=(ok==8?'🎉 ¡Perfecto! ':'')+'Has acertado <b>'+ok+' de 8</b>.'+(ok<8?'':'');$('#f1').style.color=ok==8?'var(--ok)':'var(--ko)';$('#a1').textContent=ok+' / 8';$('#i1').textContent=tries[0]};
 $('#k2').onclick=()=>{tries[1]++;let ok=0;$$('.box').forEach(b=>b.querySelectorAll('.tg').forEach(t=>{const c=P2[+t.dataset.i][1]==+b.dataset.k;if(c)ok++;t.classList.toggle('ok',c);t.classList.toggle('ko',!c)}));
- $('#f2').innerHTML=(ok==6?'🎉 ¡Perfecto! ':'')+'Has acertado <b>'+ok+' de 6</b>.'+(ok<6?' Revisa las rojas y las que faltan por colocar.':'');$('#f2').style.color=ok==6?'var(--ok)':'var(--ko)';$('#a2').textContent=ok+' / 6';$('#i2').textContent=tries[1]};
+ $('#f2').innerHTML=(ok==6?'🎉 ¡Perfecto! ':'')+'Has acertado <b>'+ok+' de 6</b>.'+(ok<6?'':'');$('#f2').style.color=ok==6?'var(--ok)':'var(--ko)';$('#a2').textContent=ok+' / 6';$('#i2').textContent=tries[1]};
 const who=()=>{$('#rn').textContent=$('#nom').value||'—';$('#rg').textContent=$('#gru').value||'—'};['nom','gru'].forEach(i=>$('#'+i).oninput=who);
 $('#rf').textContent=new Date().toLocaleDateString('es-ES');
 </script><script>
+/* Máximo 2 intentos por reto, con espera entre intentos */
+(function(){const MAXT=2,WAIT=20;
+[['#k1','#r1','#f1','#a1','#i1',0,8],['#k2','#r2','#f2','#a2','#i2',1,6]].forEach(([kb,rs,fs,as,is,i,tot])=>{
+ const B=document.querySelector(kb),R=document.querySelector(rs),F=document.querySelector(fs),run=B.onclick,KEY='mec-trabajo-'+i;
+ const lock=t=>{B.disabled=true;B.textContent=t;R.classList.add('locked')};
+ const label=()=>{B.textContent=tries[i]>=MAXT-1?'✔ Comprobar (último intento)':'✔ Comprobar'};
+ let sv=null;try{sv=JSON.parse(sessionStorage.getItem(KEY))}catch(e){}
+ if(sv){tries[i]=sv.t;document.querySelector(is).textContent=sv.t;document.querySelector(as).textContent=sv.ok+' / '+tot;
+  if(sv.t>=MAXT||sv.ok==tot){lock(sv.ok==tot?'✅ Completado':'🔒 Sin más intentos');F.innerHTML='Has acertado <b>'+sv.ok+' de '+tot+'</b>. Intentos usados: '+sv.t+' de '+MAXT+'. (Al recargar la página se borran las etiquetas, pero tu resultado está guardado.)'}else label()}else label();
+ B.onclick=()=>{if(B.disabled||tries[i]>=MAXT)return;run();
+  const ok=parseInt(document.querySelector(as).textContent)||0,left=MAXT-tries[i];
+  try{sessionStorage.setItem(KEY,JSON.stringify({t:tries[i],ok:ok}))}catch(e){}
+  F.insertAdjacentHTML('beforeend',' Intento '+tries[i]+' de '+MAXT+'.'+(ok<tot&&left>0?' Te queda <b>1 intento</b>.':''));
+  if(ok==tot)lock('✅ Completado');else if(left<=0)lock('🔒 Sin más intentos');
+  else{let s=WAIT;B.disabled=true;const tick=()=>{B.textContent='⏳ Revisa tus respuestas… '+s+' s'};tick();const t=setInterval(()=>{s--;if(s<=0){clearInterval(t);B.disabled=false;label()}else tick()},1000)}}});
+})();
+</script>
+<script>
 window.L1T={
-en:{intro:'<b>How to play:</b> tap a <b>label</b> and then tap the <b>gap</b> where it goes (with a mouse you can also drag it). To take a label back, tap it again. When you finish, press <b>Comprobar</b> (check).',
+en:{intro:'<b>How to play:</b> tap a <b>label</b> and then tap the <b>gap</b> where it goes (with a mouse you can also drag it). To take a label back, tap it again. When you finish, press <b>Comprobar</b> (check). You have <b>2 tries</b> in each challenge.',
 r1:'Put each label on the correct part of the bike.',
 r2:'Put each part of the bike in its box: <b>driving element (motriz)</b>, <b>mechanism (mecanismo)</b> or <b>output element (receptor)</b>.',
 r3:'In your notebook: 1. Draw a bike (or stick a photo). 2. Point to at least 6 parts and write their names. 3. Colour the driving element red, the mechanism green and the output element blue. 4. Take a photo and upload it to Classroom with the PDF.',
 res:'Press <b>Descargar PDF</b>, choose <b>Save as PDF</b>. On Classroom, attach the PDF and the photo of your notebook, then press <b>Entregar</b> (hand in).',
 w:{'manillar':'handlebar','sillín':'saddle','cuadro':'frame','plato':'chainring','rueda delantera':'front wheel','cadena':'chain','piñón':'sprocket','rueda trasera':'back wheel','las piernas':'legs','el pedal':'pedal','el plato':'chainring','la cadena':'chain','el piñón':'sprocket','la rueda trasera':'back wheel'},
 box:['starts the movement','passes on the movement','does the final job']},
-ar:{intro:'<b>طريقة اللعب:</b> اضغط على <b>بطاقة</b> ثم اضغط على <b>الفراغ</b> المناسب (بالفأرة يمكنك أيضًا سحبها). لإرجاع بطاقة اضغط عليها مرة أخرى. عندما تنتهي اضغط <b>Comprobar</b> (تحقّق).',
+ar:{intro:'<b>طريقة اللعب:</b> اضغط على <b>بطاقة</b> ثم اضغط على <b>الفراغ</b> المناسب (بالفأرة يمكنك أيضًا سحبها). لإرجاع بطاقة اضغط عليها مرة أخرى. عندما تنتهي اضغط <b>Comprobar</b> (تحقّق). لديك <b>محاولتان</b> في كل تحدٍّ.',
 r1:'ضع كل بطاقة على الجزء الصحيح من الدرّاجة.',
 r2:'ضع كل جزء من الدرّاجة في صندوقه: <b>العنصر المحرِّك (motriz)</b>، <b>الآلية (mecanismo)</b> أو <b>العنصر المستقبِل (receptor)</b>.',
 r3:'في دفترك: 1. ارسم درّاجة (أو الصق صورة). 2. أشِر إلى 6 أجزاء على الأقل واكتب أسماءها. 3. لوّن العنصر المحرِّك بالأحمر، والآلية بالأخضر، والعنصر المستقبِل بالأزرق. 4. التقط صورة وارفعها إلى Classroom مع ملف PDF.',

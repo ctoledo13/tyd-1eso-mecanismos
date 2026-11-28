@@ -15,6 +15,7 @@ h2{color:var(--c);margin-top:6px}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #e3c9b8;padding:7px;text-align:left;vertical-align:top}th{background:var(--cl)}
 .act h4{margin:0 0 4px}.tag{font-size:.75rem;background:var(--cl);color:var(--c);padding:2px 8px;border-radius:10px;margin-left:6px}
 .act label{display:block;margin:4px 0;cursor:pointer}.act.ok{border:2px solid var(--ok)}.act.ko{border:2px solid var(--ko)}
+button.b:disabled{opacity:.55;cursor:not-allowed}
 button.b,a.b{background:var(--c);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:1rem;cursor:pointer;margin:6px 6px 0 0;text-decoration:none;display:inline-block}
 button.g{background:#868e96}.fb{margin-top:6px;font-weight:600}
 select{padding:6px;border-radius:6px;border:1px solid #9aa5b1;font-size:1rem;max-width:100%;background:#fff}
@@ -73,21 +74,30 @@ const A=[
  ['<b>Cadena y piñones</b> de la bici: giro ➜ giro',0],['<b>Tornillo-tuerca</b>: giro ➜ avance recto',1],['<b>Leva</b>: giro ➜ sube y baja',1],['<b>Palanca</b>: fuerza ➜ fuerza',0]]},
 {id:'s5',t:'Reto',tipo:'fill',txt:'Los mecanismos {0} y {1} fuerzas y movimientos desde un elemento {2} hasta un elemento {3}. Cuando varios mecanismos trabajan juntos forman una {4}. Una rueda que gira tiene un movimiento {5}.',
  h:[[['transmiten','crean','apagan'],0],[['transforman','destruyen','pintan'],0],[['motriz','receptor'],0],[['receptor','motriz'],0],[['máquina','pieza','herramienta'],0],[['circular','lineal','alternativo'],0]]}];
-const ST={};
+const ST={},TR={},MAXT=2,WAIT=20;
 /* ---- Construcción ---- */
 function build(a){const Q=$('#'+a.id+' .q');let h='';
  if(a.tipo=='mc'){a.it.forEach((x,i)=>{const o=mix(x[1].map((t,k)=>[t,k]));h+='<div class="card act"><h4>'+(i+1)+'. '+x[0]+'</h4>'+o.map(([t,k])=>'<label><input type="radio" name="'+a.id+i+'" value="'+k+'"> '+t.replace(/<\/?b>/g,'')+'</label>').join('')+'</div>'})}
  if(a.tipo=='sel'){h='<div class="card act">'+mix(a.it.map((x,i)=>[x,i])).map(([x,i])=>'<div class="row it"><span>'+x[0]+'</span><select data-i="'+i+'"><option value="">— elige —</option>'+a.op.map((o,k)=>'<option value="'+k+'">'+o+'</option>').join('')+'</select></div>').join('')+'</div>'}
  if(a.tipo=='fill'){h='<div class="card act fill">'+a.txt.replace(/\{(\d)\}/g,(m,n)=>{const[o]=a.h[n];return '<select data-i="'+n+'"><option value="">— — —</option>'+mix(o.map((t,k)=>[t,k])).map(([t,k])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select>'})+'</div>'}
- h+='<button class="b">✔ Comprobar</button><button class="b g">↺ Repetir</button><div class="fb"></div>';Q.innerHTML=h;if(window.supA)supA(a,Q);
- const [bc,br]=Q.querySelectorAll('button'),fb=Q.querySelector('.fb');
- bc.onclick=()=>{let ok=0,n=0;
+ h+='<button class="b">✔ Comprobar</button><div class="fb"></div>';Q.innerHTML=h;if(window.supA)supA(a,Q);
+ const bc=Q.querySelector('button.b'),fb=Q.querySelector('.fb'),KEY='mec-'+location.pathname+'-'+a.id;
+ let sv={};try{sv=JSON.parse(sessionStorage.getItem(KEY))||{}}catch(e){}
+ TR[a.id]=sv.t||0;if(sv.s)ST[a.id]=sv.s;
+ const lock=t=>{bc.disabled=true;bc.textContent=t;Q.querySelectorAll('input,select').forEach(e=>e.disabled=true)};
+ const label=()=>{bc.textContent=TR[a.id]>=MAXT-1?'✔ Comprobar (último intento)':'✔ Comprobar'};
+ const wait=()=>{let s=WAIT;bc.disabled=true;const tick=()=>{bc.textContent='⏳ Revisa tus respuestas… '+s+' s'};tick();const t=setInterval(()=>{s--;if(s<=0){clearInterval(t);bc.disabled=false;label()}else tick()},1000)};
+ if(TR[a.id]>=MAXT||(ST[a.id]&&ST[a.id][0]==ST[a.id][1])){lock(ST[a.id]&&ST[a.id][0]==ST[a.id][1]?'✅ Completado':'🔒 Sin más intentos');if(ST[a.id])fb.innerHTML='Has acertado <b>'+ST[a.id][0]+' de '+ST[a.id][1]+'</b>. Intentos usados: '+TR[a.id]+' de '+MAXT+'.'}else{label();fb.innerHTML=TR[a.id]?'Te queda <b>1 intento</b>.':'Tienes <b>'+MAXT+' intentos</b>. ¡Piensa bien antes de comprobar!'}
+ bc.onclick=()=>{if(bc.disabled||TR[a.id]>=MAXT)return;let ok=0,n=0;
   if(a.tipo=='mc'){Q.querySelectorAll('.act').forEach((c,i)=>{const r=c.querySelector('input:checked');const b=r&&+r.value===a.it[i][2];n++;if(b)ok++;c.classList.toggle('ok',b);c.classList.toggle('ko',!b)})}
+  else if(a.tipo=='num'){Q.querySelectorAll('input.n').forEach(e=>{const i=+e.dataset.i,v=parseFloat(e.value.replace(',','.')),sol=a.it[i][1];const b=!isNaN(v)&&Math.abs(v-sol)<=Math.max(0.01,sol*0.01);n++;if(b)ok++;e.classList.toggle('ok',b);e.classList.toggle('ko',!b);e.closest('.act').classList.toggle('ok',b);e.closest('.act').classList.toggle('ko',!b)})}
   else{Q.querySelectorAll('select').forEach(s=>{const i=+s.dataset.i,sol=a.tipo=='sel'?a.it[i][1]:a.h[i][1];const b=s.value!==''&&+s.value===sol;n++;if(b)ok++;s.classList.toggle('ok',b);s.classList.toggle('ko',!b)})}
-  ST[a.id]=[ok,n];fb.innerHTML=(ok==n?'🎉 ¡Perfecto! ':'')+'Has acertado <b>'+ok+' de '+n+'</b>.'+(ok<n?' Revisa las marcadas en rojo y vuelve a intentarlo.':'');
+  TR[a.id]++;ST[a.id]=[ok,n];try{sessionStorage.setItem(KEY,JSON.stringify({t:TR[a.id],s:ST[a.id]}))}catch(e){}
+  const left=MAXT-TR[a.id];
+  fb.innerHTML=(ok==n?'🎉 ¡Perfecto! ':'')+'Has acertado <b>'+ok+' de '+n+'</b>. Intento '+TR[a.id]+' de '+MAXT+'.'+(ok<n&&left>0?' Cambia las marcadas en rojo: te queda <b>1 intento</b>.':ok<n?' Ya no quedan intentos.':'');
   fb.style.color=ok==n?'var(--ok)':'var(--ko)';$('#nv').children[A.indexOf(a)].classList.toggle('dn',ok==n);
-  fb.insertAdjacentHTML('beforeend',' <button class="b nx">Siguiente ▶</button>');fb.querySelector('.nx').onclick=()=>go(A.indexOf(a)+1);res()};
- br.onclick=()=>{delete ST[a.id];build(a);res()}}
+  if(ok==n)lock('✅ Completado');else if(left<=0)lock('🔒 Sin más intentos');else wait();
+  fb.insertAdjacentHTML('beforeend',' <button class="b nx">Siguiente ▶</button>');fb.querySelector('.nx').onclick=()=>go(A.indexOf(a)+1);res()}}
 A.forEach(build);
 /* ---- Navegación ---- */
 const secs=[...A.map(a=>[a.id,(A.indexOf(a)+1)+'. '+a.t]),['res','📄 Resultado']];
@@ -95,14 +105,14 @@ $('#nv').innerHTML=secs.map(s=>'<button>'+s[1]+'</button>').join('')+'<a href="1
 function go(i){$$('main>section').forEach((s,k)=>s.classList.toggle('on',k==i));$$('#nv button').forEach((b,k)=>b.classList.toggle('on',k==i));if(i==A.length)res();window.scrollTo({top:0,behavior:'smooth'})}
 $$('#nv button').forEach((b,i)=>b.onclick=()=>go(i));go(0);
 /* ---- Resultado ---- */
-function res(){let tot=0;$('#rt').innerHTML='<tr><th>Actividad</th><th>Aciertos</th></tr>'+A.map(a=>{const s=ST[a.id];const n=a.tipo=='fill'?a.h.length:a.it.length;const ok=s?s[0]:0;tot+=ok/n;return '<tr><td>'+$('#'+a.id+' h2').textContent+'</td><td>'+(s?ok+' / '+n:'sin hacer')+'</td></tr>'}).join('');
+function res(){let tot=0;$('#rt').innerHTML='<tr><th>Actividad</th><th>Aciertos</th><th>Intentos</th></tr>'+A.map(a=>{const s=ST[a.id];const n=a.tipo=='fill'?a.h.length:a.it.length;const ok=s?s[0]:0;tot+=ok/n;return '<tr><td>'+$('#'+a.id+' h2').textContent+'</td><td>'+(s?ok+' / '+n:'sin hacer')+'</td><td>'+(TR[a.id]||0)+' / '+MAXT+'</td></tr>'}).join('');
  const nota=Math.round(tot/A.length*100)/10;$('#rnota').textContent=String(nota).replace('.',',');$('#rbar').style.width=nota*10+'%';
  $('#rn').textContent=$('#nom').value||'—';$('#rg').textContent=$('#gru').value||'—';$('#rf').textContent=new Date().toLocaleDateString('es-ES')}
 ['nom','gru'].forEach(i=>$('#'+i).oninput=res);res();
 </script><script>
 window.L1A={
 en:{
-s1:{tip:'Choose the correct answer and press <b>Comprobar</b> (check).',it:[
+s1:{tip:'Choose the correct answer and press <b>Comprobar</b> (check). You have <b>2 tries</b>.',it:[
  ['A mechanism is used to…',['pass on or change forces and movements','make energy from nothing','store water']],
  ['A machine is…',['one single part that turns','a group of several mechanisms','always something electric']],
  ['The driving element (motriz) is the one that…',['does the final job','starts the movement','stops the machine']],
@@ -115,7 +125,7 @@ s4:{tip:'<b>Transmite</b>: the same type of movement comes out. <b>Transforma</b
 s5:{tip:'Choose the missing word for each gap.',txt:'Mechanisms ___ and ___ forces and movements from a ___ element to a ___ element. When several mechanisms work together, they make a ___. A turning wheel has a ___ movement.',h:[{'transmiten':'pass on','crean':'create','apagan':'switch off'},{'transforman':'change','destruyen':'destroy','pintan':'paint'},{'motriz':'driving','receptor':'output'},{'receptor':'output','motriz':'driving'},{'máquina':'machine','pieza':'part','herramienta':'tool'},{'circular':'circular','lineal':'linear','alternativo':'back and forth'}]},
 res:'Write your <b>name</b> and <b>group</b> at the top. Press <b>Descargar PDF</b>, choose <b>Save as PDF</b> and hand it in on <b>Classroom</b>.'},
 ar:{
-s1:{tip:'اختر الجواب الصحيح واضغط <b>Comprobar</b> (تحقّق).',it:[
+s1:{tip:'اختر الجواب الصحيح واضغط <b>Comprobar</b> (تحقّق). لديك <b>محاولتان</b>.',it:[
  ['الآلية تُستعمل من أجل…',['نقل القوى والحركات أو تغييرها','صنع الطاقة من لا شيء','تخزين الماء']],
  ['الآلة هي…',['قطعة واحدة تدور','مجموعة من عدة آليات','شيء كهربائي دائمًا']],
  ['العنصر المحرِّك (motriz) هو الذي…',['يقوم بالعمل النهائي','يبدأ الحركة','يوقف الآلة']],
