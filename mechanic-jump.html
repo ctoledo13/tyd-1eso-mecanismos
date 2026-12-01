@@ -1,0 +1,2240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="author" content="Carlos Alberto Toledo">
+<title>MECHANIC JUMP · La aventura de los mecanismos</title>
+<!--
+==========================================================================
+  MECHANIC JUMP · La aventura de los mecanismos
+  Videojuego educativo de plataformas · Tecnología y Digitalización 1º ESO
+  Autor: Carlos Alberto Toledo
+
+  ARQUITECTURA (todo en este archivo, sin librerías):
+   1. CONFIGURACIÓN ........ física, dificultades, opciones
+   2. CATEGORÍAS ........... temas de mecanismos
+   3. BANCO DE PREGUNTAS ... array PREGUNTAS (fácil de ampliar)
+   4. NIVELES .............. mapas ASCII por "trozos" (fácil de editar)
+   5. SISTEMA DE EVENTOS ... Eventos.on / Eventos.emit
+   6. GESTOR DE PREGUNTAS .. Quiz (sin repetir hasta agotar) + ventana
+   7. MOTOR ................ entrada, física, colisiones, entidades
+   8. RENDER ............... pixel art en Canvas 480x272 escalado
+   9. INTERFAZ ............. HUD, menús, resultados, controles táctiles
+  10. BUCLE PRINCIPAL ...... paso fijo de 1/60 s
+
+  Para AÑADIR UN NIVEL: copia un objeto dentro de NIVELES, cambia nombre,
+  tema, categorías de preguntas y dibuja sus trozos con los símbolos de
+  la leyenda (sección 4).
+  Para AÑADIR PREGUNTAS: añade objetos al array PREGUNTAS (sección 3).
+==========================================================================
+-->
+<style>
+:root{
+  --u:2px;               /* tamaño de "píxel" de la interfaz (se recalcula) */
+  --ink:#f4f4f4; --dark:#1a1c2c; --navy:#29366f; --steel:#566c86; --steel2:#333c57;
+  --light:#94b0c2; --cyan:#41a6f6; --aqua:#73eff7; --yellow:#ffcd75; --orange:#ef7d57;
+  --red:#b13e53; --green:#38b764; --lime:#a7f070; --purple:#5d275d;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#05060b;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{display:flex;align-items:center;justify-content:center;font-family:"Courier New",Consolas,"Lucida Console",monospace;color:var(--ink)}
+#stage{position:relative;width:960px;height:544px;background:#000;overflow:hidden;
+  box-shadow:0 0 0 calc(var(--u)*1.5) var(--steel2),0 0 60px #000}
+#game{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+
+/* ---------- HUD ---------- */
+#hud{position:absolute;left:0;right:0;top:0;height:calc(var(--u)*20);display:none;align-items:center;
+  gap:calc(var(--u)*7);padding:0 calc(var(--u)*5);font-size:calc(var(--u)*7);font-weight:bold;
+  background:linear-gradient(#0d0f1af0,#1a1c2cd0);border-bottom:calc(var(--u)*1) solid var(--steel2);
+  text-shadow:calc(var(--u)*.6) calc(var(--u)*.6) 0 #000;z-index:5}
+#hud.show{display:flex}
+.hud-box{display:flex;align-items:center;gap:calc(var(--u)*2);white-space:nowrap}
+.hud-lbl{color:var(--light);font-size:calc(var(--u)*5)}
+.bat{display:inline-block;width:calc(var(--u)*5);height:calc(var(--u)*8);border:calc(var(--u)*.8) solid var(--light);
+  margin-right:calc(var(--u)*1);position:relative;background:var(--dark)}
+.bat::before{content:"";position:absolute;left:25%;right:25%;top:calc(var(--u)*-2);height:calc(var(--u)*1.2);background:var(--light)}
+.bat.on{background:var(--green);box-shadow:inset 0 calc(var(--u)*-2) 0 #257179}
+.bat.lost{animation:blink .25s 6}
+#hudProg{flex:1;min-width:calc(var(--u)*30);height:calc(var(--u)*5);background:var(--dark);border:calc(var(--u)*.8) solid var(--steel);position:relative}
+#hudProgBar{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,var(--cyan),var(--aqua))}
+#hudProgBot{position:absolute;top:50%;width:calc(var(--u)*4);height:calc(var(--u)*4);margin:calc(var(--u)*-2) 0 0 calc(var(--u)*-2);background:var(--yellow);border:calc(var(--u)*.6) solid #000}
+.hud-btn{pointer-events:auto;background:var(--steel2);color:var(--ink);border:calc(var(--u)*.8) solid var(--light);
+  font:inherit;font-size:calc(var(--u)*6);width:calc(var(--u)*13);height:calc(var(--u)*13);cursor:pointer;line-height:1}
+.hud-btn:hover{background:var(--cyan)}
+#hudScore{color:var(--yellow)}
+
+/* ---------- Pantallas superpuestas ---------- */
+.screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+  padding:calc(var(--u)*8);text-align:center;z-index:10;background:rgba(8,9,18,.78)}
+.screen.show{display:flex}
+#scrMenu{background:transparent}
+.panel{background:linear-gradient(#1a1c2c,#141627);border:calc(var(--u)*1.5) solid var(--light);
+  box-shadow:0 0 0 calc(var(--u)*1) #000,calc(var(--u)*3) calc(var(--u)*3) 0 #000;
+  padding:calc(var(--u)*8) calc(var(--u)*10);max-width:calc(var(--u)*400);max-height:100%;overflow:auto;
+  font-size:calc(var(--u)*7);line-height:1.35}
+.panel h2{font-size:calc(var(--u)*11);color:var(--yellow);margin-bottom:calc(var(--u)*5);letter-spacing:.06em;text-shadow:calc(var(--u)*1) calc(var(--u)*1) 0 #000}
+.panel h3{font-size:calc(var(--u)*8);color:var(--aqua);margin:calc(var(--u)*5) 0 calc(var(--u)*2)}
+.panel p,.panel li{text-align:left}
+.panel ul{padding-left:calc(var(--u)*10)}
+.btn{font:inherit;font-weight:bold;font-size:calc(var(--u)*8);padding:calc(var(--u)*3.5) calc(var(--u)*9);
+  background:var(--steel2);color:var(--ink);border:calc(var(--u)*1.2) solid var(--light);cursor:pointer;
+  box-shadow:0 calc(var(--u)*2) 0 #000;margin:calc(var(--u)*2);letter-spacing:.05em;text-shadow:calc(var(--u)*.6) calc(var(--u)*.6) 0 #000}
+.btn:hover,.btn:focus-visible{background:var(--cyan);outline:none}
+.btn:active{transform:translateY(calc(var(--u)*1.5));box-shadow:0 calc(var(--u)*.5) 0 #000}
+.btn.primary{background:var(--orange);border-color:var(--yellow)}
+.btn.primary:hover{background:#ff9466}
+.btn.small{font-size:calc(var(--u)*6);padding:calc(var(--u)*2.5) calc(var(--u)*6)}
+.row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:calc(var(--u)*2)}
+
+/* Menú */
+#titleWrap{width:calc(var(--u)*300);max-width:92%}
+#titleCanvas{width:100%;image-rendering:pixelated;display:block;filter:drop-shadow(calc(var(--u)*3) calc(var(--u)*3) 0 #000)}
+.subtitle{font-size:calc(var(--u)*8);color:var(--aqua);margin:calc(var(--u)*2) 0 calc(var(--u)*8);letter-spacing:.12em;text-shadow:calc(var(--u)*1) calc(var(--u)*1) 0 #000}
+.menu-opts{display:grid;grid-template-columns:auto auto;gap:calc(var(--u)*3) calc(var(--u)*5);align-items:center;
+  font-size:calc(var(--u)*6.5);margin:calc(var(--u)*4) 0;background:#0d0f1acc;padding:calc(var(--u)*5) calc(var(--u)*8);border:calc(var(--u)*1) solid var(--steel)}
+.menu-opts label{color:var(--light);text-align:right}
+.seg{display:flex}
+.seg button{font:inherit;font-weight:bold;font-size:calc(var(--u)*6);padding:calc(var(--u)*2) calc(var(--u)*5);
+  background:var(--dark);color:var(--light);border:calc(var(--u)*1) solid var(--steel);cursor:pointer;margin-left:calc(var(--u)*-1)}
+.seg button.on{background:var(--green);color:#fff;border-color:var(--lime)}
+.record{font-size:calc(var(--u)*6);color:var(--yellow);margin-top:calc(var(--u)*3);text-shadow:calc(var(--u)*.6) calc(var(--u)*.6) 0 #000}
+.firma{position:absolute;bottom:calc(var(--u)*4);right:calc(var(--u)*6);font-size:calc(var(--u)*5);color:var(--light);opacity:.8}
+
+/* Ventana de pregunta */
+#scrQuestion{background:rgba(8,9,18,.55)}
+.qpanel{width:calc(var(--u)*400);border-color:var(--aqua)}
+.qpanel.ok{animation:okPulse .6s}
+.qpanel.ko{animation:shake .45s}
+.qhead{display:flex;gap:calc(var(--u)*3);align-items:center;flex-wrap:wrap;margin-bottom:calc(var(--u)*4)}
+.tag{font-size:calc(var(--u)*5.5);padding:calc(var(--u)*1) calc(var(--u)*3);background:var(--orange);color:#000;font-weight:bold}
+.tag.cat{background:var(--cyan)}
+.stars{color:var(--yellow);font-size:calc(var(--u)*6);margin-left:auto}
+#qText{font-size:calc(var(--u)*8.5);color:var(--ink);text-align:left;margin-bottom:calc(var(--u)*5);line-height:1.3;letter-spacing:0}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*3)}
+.opt{font:inherit;font-size:calc(var(--u)*6.5);text-align:left;padding:calc(var(--u)*3) calc(var(--u)*4);background:var(--steel2);color:var(--ink);
+  border:calc(var(--u)*1) solid var(--steel);cursor:pointer;display:flex;gap:calc(var(--u)*3);align-items:flex-start;line-height:1.25}
+.opt b{background:var(--dark);color:var(--yellow);padding:0 calc(var(--u)*2);flex:none}
+.opt:hover:not(:disabled){background:var(--navy);border-color:var(--aqua)}
+.opt.right{background:#1e6b43;border-color:var(--lime)}
+.opt.wrong{background:#7a2335;border-color:#ff6b81}
+.opt:disabled{cursor:default}
+.feedback{margin-top:calc(var(--u)*5);padding:calc(var(--u)*4);border:calc(var(--u)*1) dashed var(--steel);text-align:left}
+.feedback.hidden{display:none}
+#qVerdict{font-size:calc(var(--u)*9);font-weight:bold;margin-bottom:calc(var(--u)*2)}
+#qVerdict.ok{color:var(--lime)} #qVerdict.ko{color:#ff6b81}
+#qExp{font-size:calc(var(--u)*6.5);color:var(--light);margin-bottom:calc(var(--u)*3)}
+.qhint{font-size:calc(var(--u)*5);color:var(--steel);margin-top:calc(var(--u)*3);text-align:right}
+
+/* Resultados */
+.stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(var(--u)*3);margin:calc(var(--u)*3) 0}
+.stat{background:#0d0f1a;border:calc(var(--u)*1) solid var(--steel);padding:calc(var(--u)*3)}
+.stat .v{font-size:calc(var(--u)*11);color:var(--yellow);font-weight:bold}
+.stat .l{font-size:calc(var(--u)*5);color:var(--light)}
+.bars{display:flex;flex-direction:column;gap:calc(var(--u)*2);text-align:left}
+.barrow{display:grid;grid-template-columns:calc(var(--u)*90) 1fr calc(var(--u)*30);gap:calc(var(--u)*3);align-items:center;font-size:calc(var(--u)*5.5)}
+.bar{height:calc(var(--u)*5);background:var(--dark);border:calc(var(--u)*.6) solid var(--steel)}
+.bar i{display:block;height:100%}
+.medal{color:var(--yellow)}
+
+/* Mensajes y banner */
+#toast{position:absolute;left:50%;bottom:calc(var(--u)*50);transform:translateX(-50%);background:#0d0f1ae8;border:calc(var(--u)*1) solid var(--yellow);
+  padding:calc(var(--u)*3) calc(var(--u)*6);font-size:calc(var(--u)*6.5);font-weight:bold;color:var(--yellow);z-index:8;display:none;white-space:nowrap}
+#toast.show{display:block;animation:pop .25s}
+#banner{position:absolute;left:0;right:0;top:38%;text-align:center;z-index:7;display:none;pointer-events:none}
+#banner.show{display:block;animation:bannerIn 3s forwards}
+#banner .b1{font-size:calc(var(--u)*9);color:var(--aqua);letter-spacing:.3em;text-shadow:calc(var(--u)*1) calc(var(--u)*1) 0 #000}
+#banner .b2{font-size:calc(var(--u)*14);font-weight:bold;color:var(--yellow);text-shadow:calc(var(--u)*1.5) calc(var(--u)*1.5) 0 #000;margin-top:calc(var(--u)*2)}
+#banner .b3{font-size:calc(var(--u)*6.5);color:var(--ink);margin-top:calc(var(--u)*3);text-shadow:calc(var(--u)*1) calc(var(--u)*1) 0 #000}
+
+/* Controles táctiles */
+#touch{position:absolute;left:0;right:0;bottom:0;height:calc(var(--u)*46);display:none;justify-content:space-between;align-items:flex-end;
+  padding:calc(var(--u)*4) calc(var(--u)*6);pointer-events:none;z-index:6}
+#touch.show{display:flex}
+.tgrp{display:flex;gap:calc(var(--u)*5)}
+.tbtn{pointer-events:auto;width:calc(var(--u)*36);height:calc(var(--u)*36);border-radius:50%;background:rgba(26,28,44,.55);
+  border:calc(var(--u)*1.5) solid rgba(148,176,194,.8);color:#fff;font:inherit;font-weight:bold;font-size:calc(var(--u)*11);
+  display:flex;align-items:center;justify-content:center;touch-action:none}
+.tbtn.small{font-size:calc(var(--u)*6)}
+.tbtn.on{background:rgba(65,166,246,.6)}
+
+@keyframes blink{50%{opacity:.1}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(calc(var(--u)*-6))}40%{transform:translateX(calc(var(--u)*6))}60%{transform:translateX(calc(var(--u)*-4))}80%{transform:translateX(calc(var(--u)*4))}}
+@keyframes okPulse{0%{box-shadow:0 0 0 0 #a7f070}50%{box-shadow:0 0 0 calc(var(--u)*6) #a7f07055}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes pop{from{transform:translateX(-50%) scale(.7)}to{transform:translateX(-50%) scale(1)}}
+@keyframes bannerIn{0%{opacity:0;transform:scale(1.3)}12%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="320" height="180"></canvas>
+
+  <!-- HUD permanente -->
+  <div id="hud">
+    <div class="hud-box"><span class="hud-lbl">VIDAS</span><span id="hudLives"></span></div>
+    <div class="hud-box"><span class="hud-lbl">PUNTOS</span><span id="hudScore">0</span></div>
+    <div class="hud-box"><span class="hud-lbl">MUNDO</span><span id="hudLevel">1</span></div>
+    <div class="hud-box" title="Engranajes recogidos"><span style="color:var(--yellow)">⚙</span><span id="hudGears">0/0</span></div>
+    <div class="hud-box" title="Tuercas recogidas"><span style="color:var(--light)">⬢</span><span id="hudBolts">0</span></div>
+    <div id="hudProg" title="Progreso del nivel"><div id="hudProgBar"></div><div id="hudProgBot"></div></div>
+    <div class="hud-box"><span id="hudTime">0:00</span></div>
+    <button class="hud-btn" id="btnMute" title="Sonido">♪</button>
+    <button class="hud-btn" id="btnPause" title="Pausa (P)">II</button>
+  </div>
+
+  <div id="banner"><div class="b1" id="bannerTop"></div><div class="b2" id="bannerTitle"></div><div class="b3" id="bannerSub"></div></div>
+  <div id="toast"></div>
+
+  <!-- Controles táctiles -->
+  <div id="touch">
+    <div class="tgrp">
+      <button class="tbtn" data-key="left" aria-label="Izquierda">◀</button>
+      <button class="tbtn" data-key="right" aria-label="Derecha">▶</button>
+    </div>
+    <div class="tgrp">
+      <button class="tbtn small" data-key="action" aria-label="Acción">ACCIÓN</button>
+      <button class="tbtn" data-key="jump" aria-label="Saltar">▲</button>
+    </div>
+  </div>
+
+  <!-- MENÚ PRINCIPAL -->
+  <div class="screen show" id="scrMenu">
+    <div id="titleWrap"><canvas id="titleCanvas"></canvas></div>
+    <div class="subtitle">LA AVENTURA DE LOS MECANISMOS</div>
+    <button class="btn primary" id="btnPlay">▶ JUGAR</button>
+    <div class="menu-opts">
+      <label>DIFICULTAD</label>
+      <div class="seg" id="segDif">
+        <button data-v="facil">FÁCIL</button><button data-v="normal" class="on">NORMAL</button><button data-v="dificil">DIFÍCIL</button>
+      </div>
+      <label>EMPEZAR EN</label>
+      <div class="seg" id="segLevel"></div>
+    </div>
+    <div class="row">
+      <button class="btn small" id="btnHelp">INSTRUCCIONES</button>
+      <button class="btn small" id="btnCredits">CRÉDITOS</button>
+    </div>
+    <div class="record" id="recordTxt"></div>
+    <div class="firma">Carlos Alberto Toledo · TyD 1º ESO</div>
+  </div>
+
+  <!-- INSTRUCCIONES -->
+  <div class="screen" id="scrHelp">
+    <div class="panel">
+      <h2>INSTRUCCIONES</h2>
+      <p>Eres <b style="color:var(--aqua)">BOLT-01</b>, un pequeño robot de mantenimiento. La fábrica se ha averiado y solo tú puedes repararla. Para avanzar tendrás que demostrar lo que sabes de máquinas y mecanismos.</p>
+      <h3>CONTROLES</h3>
+      <ul>
+        <li><b>← →</b> o <b>A D</b>: moverte</li>
+        <li><b>ESPACIO</b>, <b>↑</b> o <b>W</b>: saltar (mantén pulsado para saltar más alto)</li>
+        <li><b>E</b> o <b>↓</b>: activar palancas, poleas y engranajes</li>
+        <li><b>P</b> o <b>ESC</b>: pausa · <b>1 2 3 4</b>: responder preguntas</li>
+        <li>En tablet: usa los botones de la pantalla.</li>
+      </ul>
+      <h3>EVENTOS</h3>
+      <ul>
+        <li><b style="color:var(--yellow)">⚙ Engranaje dorado</b>: al cogerlo aparece una pregunta.</li>
+        <li><b>Mecanismos</b> (palanca, polea, caja de engranajes): acércate y pulsa E. Si aciertas, se abre el camino. Si fallas, espera unos segundos y prueba otra pregunta.</li>
+        <li><b>Enemigos y pinchos</b>: pierdes una batería, pero puedes recuperarla acertando una pregunta. Salta encima de los enemigos para eliminarlos.</li>
+        <li><b>Puerta de salida</b>: responde bien para abrirla y pasar al siguiente mundo.</li>
+        <li>Hay <b>3 mundos</b>, uno por cada parte de los apuntes. Puedes empezar en el que quieras.</li>
+        <li><b>⬢ Tuercas</b>: puntos extra.</li>
+      </ul>
+      <div class="row" style="margin-top:calc(var(--u)*5)"><button class="btn primary" data-back>VOLVER</button></div>
+    </div>
+  </div>
+
+  <!-- CRÉDITOS -->
+  <div class="screen" id="scrCredits">
+    <div class="panel" style="text-align:center">
+      <h2>CRÉDITOS</h2>
+      <p style="text-align:center"><b style="color:var(--aqua)">MECHANIC JUMP</b><br>La aventura de los mecanismos</p>
+      <h3>DISEÑO DIDÁCTICO Y PROYECTO</h3>
+      <p style="text-align:center">Carlos Alberto Toledo<br>Tecnología y Digitalización · 1º ESO</p>
+      <h3>CONTENIDOS</h3>
+      <p style="text-align:center">UD3 Mecanismos · Parte 1: ¿Qué es un mecanismo? · Parte 2: Palancas y poleas · Parte 3: La transmisión del giro</p>
+      <h3>TECNOLOGÍA</h3>
+      <p style="text-align:center">HTML5 · CSS3 · JavaScript · Canvas<br>Gráficos y sonidos generados por código</p>
+      <div class="row" style="margin-top:calc(var(--u)*5)"><button class="btn primary" data-back>VOLVER</button></div>
+    </div>
+  </div>
+
+  <!-- PAUSA -->
+  <div class="screen" id="scrPause">
+    <div class="panel" style="text-align:center">
+      <h2>PAUSA</h2>
+      <div class="row" style="flex-direction:column">
+        <button class="btn primary" id="btnResume">▶ CONTINUAR</button>
+        <button class="btn" id="btnRestart">↺ REINICIAR MUNDO</button>
+        <button class="btn" id="btnToMenu">⌂ MENÚ PRINCIPAL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PREGUNTA -->
+  <div class="screen" id="scrQuestion">
+    <div class="panel qpanel" id="qPanel">
+      <div class="qhead"><span class="tag" id="qTipo"></span><span class="tag cat" id="qCat"></span><span class="stars" id="qDif"></span></div>
+      <h2 id="qText"></h2>
+      <div class="opts" id="qOpts"></div>
+      <div class="feedback hidden" id="qFeedback">
+        <div id="qVerdict"></div>
+        <p id="qExp"></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn primary small" id="qContinue">CONTINUAR ▶</button></div>
+      </div>
+      <div class="qhint" id="qHint">Pulsa 1, 2, 3 o 4 · o toca una respuesta</div>
+    </div>
+  </div>
+
+  <!-- NIVEL COMPLETADO -->
+  <div class="screen" id="scrLevel">
+    <div class="panel" style="text-align:center;width:calc(var(--u)*330)">
+      <h2 id="lvTitle">¡MUNDO COMPLETADO!</h2>
+      <div id="lvBody"></div>
+      <div class="row" style="margin-top:calc(var(--u)*4)"><button class="btn primary" id="btnNext">SIGUIENTE MUNDO ▶</button></div>
+    </div>
+  </div>
+
+  <!-- RESULTADOS / FIN DE PARTIDA -->
+  <div class="screen" id="scrResults">
+    <div class="panel" style="text-align:center;width:calc(var(--u)*400)">
+      <h2 id="resTitle">RESULTADOS</h2>
+      <div id="resBody"></div>
+      <div class="row" style="margin-top:calc(var(--u)*4)">
+        <button class="btn primary" id="btnAgain">↺ VOLVER A JUGAR</button>
+        <button class="btn" id="btnResMenu">⌂ MENÚ</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ======================================================================
+   1. CONFIGURACIÓN
+   ====================================================================== */
+const TILE = 16, VW = 320, VH = 180;   // vista ampliada: la cámara sigue al robot también en vertical
+
+const PHYS = {
+  gravedad: 1000,      // px/s²
+  velMax: 115,         // velocidad horizontal máxima
+  acel: 900,           // aceleración en el suelo
+  acelAire: 650,       // aceleración en el aire
+  frenado: 1100,       // frenado al soltar
+  salto: 345,          // velocidad inicial de salto (≈ 3,7 bloques de altura)
+  caidaMax: 420,
+  coyote: 0.1,         // margen para saltar tras dejar un borde
+  bufferSalto: 0.12    // margen para pulsar salto antes de tocar suelo
+};
+
+const DIFICULTADES = {
+  facil:   { nombre:'Fácil',   vidas:5, velEnemigos:0.7, nivelesPregunta:[1,2],   multPuntos:1,   esperaFallo:3 },
+  normal:  { nombre:'Normal',  vidas:4, velEnemigos:1.0, nivelesPregunta:[1,2,3], multPuntos:1.5, esperaFallo:4 },
+  dificil: { nombre:'Difícil', vidas:3, velEnemigos:1.35,nivelesPregunta:[2,3],   multPuntos:2,   esperaFallo:5 }
+};
+
+const OPCIONES = { dificultad:'normal', nivelInicial:0, sonido:true };
+
+/* ======================================================================
+   2. CATEGORÍAS DE CONTENIDO (según los apuntes digitales de la UD3)
+   ====================================================================== */
+const CATEGORIAS = {
+  // Parte 1 · ¿Qué es un mecanismo?
+  mecanismo:   'Mecanismo y máquina',
+  partes:      'Motriz, mecanismo y receptor',
+  movimientos: 'Movimientos: transmitir o transformar',
+  // Parte 2 · Palancas y poleas
+  palanca:     'La palanca y su ley',
+  grados:      'Tipos de palanca',
+  poleas:      'Poleas fija y móvil',
+  // Parte 3 · La transmisión del giro
+  sistemas:    'Formas de transmitir el giro',
+  velocidad:   'Multiplicador y reductor',
+  sentido:     'Sentido de giro',
+  calculo:     'Cálculo de vueltas'
+};
+
+/* ======================================================================
+   3. BANCO DE PREGUNTAS
+   Basado en los apuntes: 1-mecanismos, 2-palancas-poleas y 3-transmision-giro.
+   Cada pregunta: categoria, dificultad (1 fácil · 2 media · 3 difícil),
+   enunciado, opciones (4), correcta ('A','B','C','D') y explicacion.
+   Las opciones se barajan al mostrarse, así que no importa su orden.
+   Las preguntas con "generar" son de cálculo: cambian los números cada vez.
+   ====================================================================== */
+const PREGUNTAS = [
+  // ---------- PARTE 1 · MECANISMO Y MÁQUINA ----------
+  {categoria:'mecanismo', dificultad:1, enunciado:'¿Qué es un mecanismo?',
+   opciones:['Un conjunto de piezas que transmite o transforma fuerzas y movimientos','Un motor eléctrico','Una herramienta para medir','Una pieza que nunca se mueve'],
+   correcta:'A', explicacion:'Un mecanismo lleva o cambia fuerzas y movimientos desde un elemento motriz hasta un elemento receptor.'},
+  {categoria:'mecanismo', dificultad:1, enunciado:'¿Qué diferencia hay entre una máquina y un mecanismo?',
+   opciones:['Una máquina está formada por varios mecanismos que trabajan juntos','Son exactamente lo mismo','Un mecanismo está formado por varias máquinas','Las máquinas no tienen piezas que se mueven'],
+   correcta:'A', explicacion:'Recuerda: máquina = varios mecanismos unidos que trabajan para un fin.'},
+  {categoria:'mecanismo', dificultad:1, enunciado:'La cadena de una bicicleta es…',
+   opciones:['Un mecanismo','Una máquina completa','El elemento motriz','El elemento receptor'],
+   correcta:'A', explicacion:'La cadena es una sola parte que hace una tarea: es un mecanismo. La bicicleta entera es la máquina.'},
+  {categoria:'mecanismo', dificultad:2, enunciado:'La bicicleta entera es…',
+   opciones:['Una máquina, porque une varios mecanismos','Un solo mecanismo','Un elemento receptor','Un movimiento alternativo'],
+   correcta:'A', explicacion:'Pedales, plato, cadena y piñón son mecanismos. Todos juntos forman la máquina: la bici.'},
+  {categoria:'mecanismo', dificultad:1, enunciado:'¿Para qué nos ayudan los mecanismos?',
+   opciones:['Para hacer las cosas con menos esfuerzo','Para que las cosas pesen menos','Para que nada se mueva','Para cambiar el color de las cosas'],
+   correcta:'A', explicacion:'La bici, el reloj, las tijeras o el balancín tienen piezas que se mueven y nos ayudan a hacer las cosas con menos esfuerzo.'},
+  {categoria:'mecanismo', dificultad:3, enunciado:'¿Cuándo se convierte un simple palo en una máquina?',
+   opciones:['Cuando lo usas como palanca para mover una piedra','Cuando lo pintas','Cuando lo partes por la mitad','Nunca puede ser una máquina'],
+   correcta:'A', explicacion:'Si usas el palo como palanca para mover algo pesado, ya te está ayudando a hacer menos esfuerzo.'},
+  {categoria:'mecanismo', dificultad:2, enunciado:'¿En cuál de estos objetos NO hay ningún mecanismo?',
+   opciones:['En una piedra','En un reloj','En unas tijeras','En una batidora'],
+   correcta:'A', explicacion:'Una piedra no tiene piezas que se muevan. El reloj, las tijeras y la batidora sí tienen mecanismos.'},
+
+  // ---------- PARTE 1 · MOTRIZ, MECANISMO Y RECEPTOR ----------
+  {categoria:'partes', dificultad:1, enunciado:'¿Cuál es el orden de las tres partes de una máquina?',
+   opciones:['Elemento motriz → mecanismo → elemento receptor','Elemento receptor → mecanismo → elemento motriz','Mecanismo → elemento motriz → elemento receptor','Elemento motriz → elemento receptor → mecanismo'],
+   correcta:'A', explicacion:'Todas las máquinas siguen el mismo camino: el motriz produce el movimiento, el mecanismo lo lleva o lo cambia y el receptor hace el trabajo.'},
+  {categoria:'partes', dificultad:1, enunciado:'El elemento motriz es el que…',
+   opciones:['Produce la fuerza y el movimiento','Hace el trabajo final','Lleva el movimiento de un sitio a otro','Frena la máquina'],
+   correcta:'A', explicacion:'El elemento motriz pone en marcha el movimiento: músculos, un motor, un muelle o el agua de un río.'},
+  {categoria:'partes', dificultad:1, enunciado:'El elemento receptor es el que…',
+   opciones:['Hace el trabajo final para el que existe la máquina','Produce la fuerza','Transmite el movimiento','Pone en marcha la máquina'],
+   correcta:'A', explicacion:'El receptor hace el trabajo final: ruedas, manecillas, aspas o un cubo que sube.'},
+  {categoria:'partes', dificultad:1, enunciado:'En una bicicleta, ¿cuál es el elemento motriz?',
+   opciones:['Las piernas del ciclista','La rueda trasera','La cadena','El manillar'],
+   correcta:'A', explicacion:'Las piernas producen la fuerza y el movimiento. Pedales, plato, cadena y piñón son el mecanismo.'},
+  {categoria:'partes', dificultad:1, enunciado:'En una bicicleta, ¿cuál es el elemento receptor?',
+   opciones:['La rueda trasera','Las piernas','Los pedales','El plato'],
+   correcta:'A', explicacion:'La rueda trasera es la que hace avanzar la bici: hace el trabajo final.'},
+  {categoria:'partes', dificultad:2, enunciado:'En un reloj de pared, ¿cuál es el elemento receptor?',
+   opciones:['Las manecillas','Las pesas o el muelle','Los engranajes','La pared'],
+   correcta:'A', explicacion:'Motriz: pesas o muelle. Mecanismo: engranajes. Receptor: las manecillas.'},
+  {categoria:'partes', dificultad:2, enunciado:'En un pozo, ¿cuál es el mecanismo?',
+   opciones:['La manivela-torno y la cuerda','Los brazos','El cubo de agua','El agua del pozo'],
+   correcta:'A', explicacion:'Al dar vueltas a la manivela, la cuerda se enrolla en un cilindro y el cubo sube.'},
+  {categoria:'partes', dificultad:2, enunciado:'En una batidora, ¿cuál es el elemento motriz?',
+   opciones:['Un motor eléctrico','Las varillas o cuchillas','Los engranajes','El vaso'],
+   correcta:'A', explicacion:'Motriz: motor eléctrico. Mecanismo: engranajes. Receptor: las varillas o cuchillas.'},
+  {categoria:'partes', dificultad:2, enunciado:'En un balancín del parque, ¿cuál es el mecanismo?',
+   opciones:['La barra (una palanca)','El peso de un niño','El niño que sube','El suelo del parque'],
+   correcta:'A', explicacion:'Motriz: el peso de un niño. Mecanismo: la barra (una palanca). Receptor: el niño que sube.'},
+  {categoria:'partes', dificultad:3, enunciado:'¿Cuál de estos puede ser un ELEMENTO MOTRIZ?',
+   opciones:['Un muelle','Las manecillas de un reloj','Un cubo que sube','Las aspas de un molino'],
+   correcta:'A', explicacion:'Un muelle puede producir el movimiento (como los músculos, un motor o el agua de un río). Los otros son receptores.'},
+  {categoria:'partes', dificultad:3, enunciado:'¿Cuál de estos es un ELEMENTO RECEPTOR?',
+   opciones:['Las aspas','Un motor','Los músculos','El agua de un río'],
+   correcta:'A', explicacion:'Las aspas hacen el trabajo final. Motor, músculos y agua de un río son elementos motrices.'},
+
+  // ---------- PARTE 1 · MOVIMIENTOS: TRANSMITIR O TRANSFORMAR ----------
+  {categoria:'movimientos', dificultad:1, enunciado:'Un cajón que se abre y se cierra tiene un movimiento…',
+   opciones:['Lineal','Circular','Alternativo','No se mueve'],
+   correcta:'A', explicacion:'El cajón se mueve en línea recta: movimiento lineal.'},
+  {categoria:'movimientos', dificultad:1, enunciado:'Las manecillas de un reloj tienen un movimiento…',
+   opciones:['Circular','Lineal','Alternativo','No se mueven'],
+   correcta:'A', explicacion:'Giran alrededor de un eje: movimiento circular.'},
+  {categoria:'movimientos', dificultad:1, enunciado:'La aguja de una máquina de coser sube y baja sin parar. Su movimiento es…',
+   opciones:['Alternativo (de vaivén)','Circular','Lineal en un solo sentido','No se mueve'],
+   correcta:'A', explicacion:'Movimiento de ida y vuelta: alternativo. También el pistón de un motor.'},
+  {categoria:'movimientos', dificultad:2, enunciado:'¿Qué hace un mecanismo que TRANSMITE el movimiento?',
+   opciones:['El movimiento que sale es del mismo tipo que el que entra','Cambia el tipo de movimiento','Para el movimiento','Solo funciona con motor'],
+   correcta:'A', explicacion:'Transmitir: giro ➜ giro. Por ejemplo engranajes, poleas, cadena o palanca.'},
+  {categoria:'movimientos', dificultad:2, enunciado:'¿Qué hace un mecanismo que TRANSFORMA el movimiento?',
+   opciones:['Cambia el tipo de movimiento, por ejemplo de giro a línea recta','Deja el movimiento igual','Hace que todo gire más rápido','Solo cambia el color'],
+   correcta:'A', explicacion:'Transformar: el movimiento cambia de tipo. Ej.: piñón-cremallera, biela-manivela, leva.'},
+  {categoria:'movimientos', dificultad:2, enunciado:'¿Cuál de estos mecanismos TRANSFORMA el movimiento?',
+   opciones:['Piñón-cremallera','Engranajes','Poleas con correa','Piñón y cadena'],
+   correcta:'A', explicacion:'El piñón-cremallera pasa de giro a línea recta. Los otros transmiten el giro.'},
+  {categoria:'movimientos', dificultad:2, enunciado:'¿Cuál de estos mecanismos TRANSMITE el movimiento?',
+   opciones:['Engranajes','Biela-manivela','Leva','Piñón-cremallera'],
+   correcta:'A', explicacion:'Los engranajes llevan el giro sin cambiar su tipo. Los otros tres lo transforman.'},
+  {categoria:'movimientos', dificultad:3, enunciado:'Una puerta corredera se mueve con un motor que gira. ¿El mecanismo transmite o transforma?',
+   opciones:['Transforma: pasa de giro a línea recta','Transmite: pasa de giro a giro','No hace nada','Transforma: pasa de línea recta a giro'],
+   correcta:'A', explicacion:'El motor gira y la puerta avanza en línea recta: el tipo de movimiento cambia.'},
+  {categoria:'movimientos', dificultad:3, enunciado:'El pistón de un motor va y viene. ¿Qué movimiento tiene?',
+   opciones:['Alternativo','Circular','Lineal en un solo sentido','No se mueve'],
+   correcta:'A', explicacion:'Ir y volver una y otra vez es un movimiento alternativo (de vaivén).'},
+
+  // ---------- PARTE 2 · LA PALANCA Y SU LEY ----------
+  {categoria:'palanca', dificultad:1, enunciado:'¿Qué es una palanca?',
+   opciones:['Una barra rígida que gira sobre un punto de apoyo','Una rueda con una ranura','Una rueda con dientes','Una cuerda muy larga'],
+   correcta:'A', explicacion:'La palanca sirve para mover cosas pesadas haciendo menos fuerza.'},
+  {categoria:'palanca', dificultad:1, enunciado:'¿Cómo se llama el punto sobre el que gira la palanca?',
+   opciones:['Punto de apoyo (fulcro)','Resistencia','Fuerza','Polea'],
+   correcta:'A', explicacion:'El punto de apoyo, también llamado fulcro, es donde gira la barra.'},
+  {categoria:'palanca', dificultad:1, enunciado:'En una palanca, ¿qué es la R?',
+   opciones:['La resistencia: el peso que queremos mover','La fuerza que hacemos','La rueda','La distancia al apoyo'],
+   correcta:'A', explicacion:'F es la fuerza que hacemos y R la resistencia, el peso que queremos mover.'},
+  {categoria:'palanca', dificultad:1, enunciado:'Si empujo MÁS LEJOS del punto de apoyo, ¿qué fuerza necesito?',
+   opciones:['Menos fuerza','Más fuerza','La misma fuerza','No se puede mover'],
+   correcta:'A', explicacion:'Cuanto más lejos empujas, menos fuerza necesitas.'},
+  {categoria:'palanca', dificultad:2, enunciado:'¿Cuál es la ley de la palanca?',
+   opciones:['F × d = R × r','F + d = R + r','F = R siempre','F × R = d × r'],
+   correcta:'A', explicacion:'Fuerza por su distancia al apoyo es igual a resistencia por su distancia al apoyo.'},
+  {categoria:'palanca', dificultad:2, enunciado:'¿Cuándo está en equilibrio una palanca?',
+   opciones:['Cuando F × d da lo mismo que R × r','Cuando F es igual que d','Cuando la barra es muy larga','Nunca puede estar en equilibrio'],
+   correcta:'A', explicacion:'Si los dos lados de la ley dan lo mismo, hay equilibrio.'},
+  {categoria:'palanca', dificultad:2, enunciado:'¿Cómo se calcula la distancia d de la fuerza?',
+   opciones:['d = R × r ÷ F','d = F × R ÷ r','d = R + r − F','d = F ÷ R'],
+   correcta:'A', explicacion:'Despejando la ley de la palanca: d = R × r ÷ F.'},
+  {categoria:'palanca', dificultad:3, generar: () => {
+    // Balancín: niño/niña de A kg a B m. ¿Dónde se sienta el otro, de C kg?
+    const casos = [];
+    [20,25,30,40].forEach(A => [1,2,3].forEach(B => [40,50,60,80,100].forEach(C => {
+      const d = A*B/C; if(C > A && d*2 === Math.round(d*2) && d >= 0.5) casos.push({A,B,C,d});
+    })));
+    const {A,B,C,d} = choice(casos);
+    return { enunciado:`Una niña de ${A} kg se sienta a ${num(B)} m del centro de un balancín. ¿A qué distancia del centro se sienta su padre, de ${C} kg, para equilibrarlo?`,
+      opciones: opcionesNumericas(d, [B, A*B, C*B/A, d*2, B-d].filter(x=>x>0), ' m'),
+      correcta:'A', explicacion:`d = R × r ÷ F = ${A} × ${num(B)} ÷ ${C} = ${num(d)} m. El que pesa más se sienta más cerca del centro.` };
+  }},
+  {categoria:'palanca', dificultad:3, generar: () => {
+    // Fuerza necesaria: R newtons a r m; empujo a d m
+    const casos = [];
+    [60,80,100,120,150,200,300].forEach(R => [0.5,1].forEach(r => [1,1.5,2,3,4].forEach(d => {
+      const F = R*r/d; if(d > r && Number.isInteger(F)) casos.push({R,r,d,F});
+    })));
+    const {R,r,d,F} = choice(casos);
+    return { enunciado:`Quieres levantar una piedra de ${R} N que está a ${num(r)} m del punto de apoyo. Empujas a ${num(d)} m del apoyo. ¿Qué fuerza necesitas?`,
+      opciones: opcionesNumericas(F, [R, R*r, R*d, F*2, R/2], ' N'),
+      correcta:'A', explicacion:`F × d = R × r → F × ${num(d)} = ${R} × ${num(r)} → F = ${num(R*r)} ÷ ${num(d)} = ${F} N.` };
+  }},
+
+  // ---------- PARTE 2 · TIPOS DE PALANCA ----------
+  {categoria:'grados', dificultad:1, enunciado:'En una palanca de 1er grado, ¿qué está en medio?',
+   opciones:['El punto de apoyo','La resistencia','La fuerza','Nada'],
+   correcta:'A', explicacion:'Truco A-R-F: 1º Apoyo en medio, 2º Resistencia en medio, 3º Fuerza en medio.'},
+  {categoria:'grados', dificultad:2, enunciado:'En una palanca de 2º grado, ¿qué está en medio?',
+   opciones:['La resistencia','El punto de apoyo','La fuerza','Nada'],
+   correcta:'A', explicacion:'En la carretilla, la carga (resistencia) está entre la rueda (apoyo) y las manos (fuerza).'},
+  {categoria:'grados', dificultad:2, enunciado:'En una palanca de 3er grado, ¿qué está en medio?',
+   opciones:['La fuerza','El punto de apoyo','La resistencia','Nada'],
+   correcta:'A', explicacion:'En las pinzas, los dedos aprietan en medio.'},
+  {categoria:'grados', dificultad:1, enunciado:'¿Qué significa el truco A-R-F?',
+   opciones:['1º Apoyo, 2º Resistencia, 3º Fuerza: lo que está en medio','Arriba, Rápido, Fuerte','Ahorra, Reduce, Frena','Apoyo, Rueda, Fuerza'],
+   correcta:'A', explicacion:'A-R-F te dice qué elemento está en el centro en cada tipo de palanca.'},
+  {categoria:'grados', dificultad:2, enunciado:'¿Qué tipo de palanca SIEMPRE ahorra fuerza?',
+   opciones:['La de 2º grado','La de 1er grado','La de 3er grado','Ninguna'],
+   correcta:'A', explicacion:'En la de 2º grado la resistencia está en medio y siempre ahorra fuerza (carretilla, cascanueces).'},
+  {categoria:'grados', dificultad:3, enunciado:'La palanca de 3er grado gasta más fuerza. ¿Qué ventaja tiene?',
+   opciones:['Es más precisa','Pesa menos','No necesita punto de apoyo','Siempre ahorra fuerza'],
+   correcta:'A', explicacion:'Gasta más fuerza, pero es más precisa. Por eso se usa en pinzas o en la caña de pescar.'}
+  // (las preguntas "¿de qué grado es…?" se añaden abajo a partir de la lista OBJETOS_PALANCA)
+  ,
+
+  // ---------- PARTE 2 · POLEAS ----------
+  {categoria:'poleas', dificultad:1, enunciado:'¿Qué es una polea?',
+   opciones:['Una rueda con una ranura por la que pasa una cuerda','Una barra que gira sobre un apoyo','Una rueda con dientes','Una cadena'],
+   correcta:'A', explicacion:'Rueda + ranura + cuerda. Sirve para subir cargas de forma más cómoda.'},
+  {categoria:'poleas', dificultad:1, enunciado:'¿Dónde puedes ver poleas?',
+   opciones:['En grúas, pozos, persianas y mástiles de banderas','En tijeras y pinzas','En un cascanueces','En una carretilla'],
+   correcta:'A', explicacion:'Las poleas se ven en grúas, pozos, mástiles de banderas, persianas y aparatos de gimnasio.'},
+  {categoria:'poleas', dificultad:1, enunciado:'¿Qué ventaja tiene la polea fija?',
+   opciones:['No ahorra fuerza, pero es más cómodo tirar hacia abajo','Ahorra la mitad de la fuerza','Hace que la carga pese menos','Sube la carga sola'],
+   correcta:'A', explicacion:'Polea fija: F = R. No ahorra fuerza, pero es más cómodo tirar hacia abajo.'},
+  {categoria:'poleas', dificultad:2, enunciado:'¿Cuál es la fórmula de la polea móvil?',
+   opciones:['F = R ÷ 2','F = R','F = R × 2','F = R + 2'],
+   correcta:'A', explicacion:'La polea móvil sube con la carga y ahorra la mitad de la fuerza.'},
+  {categoria:'poleas', dificultad:2, enunciado:'¿Cuál es la fórmula de la polea fija?',
+   opciones:['F = R','F = R ÷ 2','F = R × 2','F = R − 2'],
+   correcta:'A', explicacion:'La polea fija no se mueve y no ahorra fuerza: F = R.'},
+  {categoria:'poleas', dificultad:2, enunciado:'Si la polea móvil ahorra fuerza, ¿qué «pagamos» a cambio?',
+   opciones:['Hay que tirar el doble de cuerda','La carga sube el doble de rápido','La cuerda se rompe','Hay que hacer el doble de fuerza'],
+   correcta:'A', explicacion:'Hacemos la mitad de fuerza, pero tenemos que recoger el doble de cuerda.'},
+  {categoria:'poleas', dificultad:2, enunciado:'¿Qué es un polipasto?',
+   opciones:['Un sistema que une varias poleas','Una polea rota','Una palanca de 3er grado','Un engranaje grande'],
+   correcta:'A', explicacion:'El polipasto une varias poleas fijas y móviles.'},
+  {categoria:'poleas', dificultad:3, enunciado:'En un polipasto, cuantas más poleas móviles hay…',
+   opciones:['Menos fuerza hay que hacer','Más fuerza hay que hacer','La carga pesa más','No cambia nada'],
+   correcta:'A', explicacion:'Cuantas más poleas móviles, menos fuerza hay que hacer (pero más cuerda hay que recoger).'},
+  {categoria:'poleas', dificultad:2, generar: () => {
+    const R = choice([40,60,80,100,120,160,200,240,300]);
+    const movil = Math.random() < 0.6;
+    const F = movil ? R/2 : R;
+    return { enunciado:`Quieres subir una carga de ${R} N con una polea ${movil?'MÓVIL':'FIJA'}. ¿Qué fuerza necesitas?`,
+      opciones: opcionesNumericas(F, movil ? [R, R*2, R/4] : [R/2, R*2, R/4], ' N'),
+      correcta:'A', explicacion: movil ? `Polea móvil: F = R ÷ 2 = ${R} ÷ 2 = ${R/2} N.` : `Polea fija: F = R = ${R} N. No ahorra fuerza, pero es más cómodo tirar hacia abajo.` };
+  }},
+
+  // ---------- PARTE 3 · FORMAS DE TRANSMITIR EL GIRO ----------
+  {categoria:'sistemas', dificultad:1, enunciado:'¿Cuáles son las tres formas de transmitir el giro que hemos estudiado?',
+   opciones:['Poleas con correa, engranajes y piñón con cadena','Palanca, polea fija y polea móvil','Leva, biela y manivela','Muelle, motor y pila'],
+   correcta:'A', explicacion:'Poleas con correa (lavadora), engranajes (relojes) y piñón con cadena (bicicleta).'},
+  {categoria:'sistemas', dificultad:1, enunciado:'La bicicleta transmite el giro con…',
+   opciones:['Piñón y cadena','Poleas con correa','Ruedas de fricción','Una palanca'],
+   correcta:'A', explicacion:'El plato de los pedales mueve el piñón de la rueda trasera mediante la cadena. La moto también.'},
+  {categoria:'sistemas', dificultad:1, enunciado:'¿Cómo se llama la rueda que EMPIEZA el giro?',
+   opciones:['Motriz','Conducida','Loca','Receptora'],
+   correcta:'A', explicacion:'La rueda motriz empieza el giro y la conducida lo recibe.'},
+  {categoria:'sistemas', dificultad:1, enunciado:'¿Cómo se llama la rueda que RECIBE el giro?',
+   opciones:['Conducida','Motriz','Plato','Polea fija'],
+   correcta:'A', explicacion:'La rueda conducida es la que recibe el giro de la motriz.'},
+  {categoria:'sistemas', dificultad:2, enunciado:'¿Qué ventaja tienen los engranajes?',
+   opciones:['No patinan, porque sus dientes encajan','No necesitan ejes','Siempre giran en el mismo sentido','No pesan nada'],
+   correcta:'A', explicacion:'Los engranajes son ruedas con dientes que encajan: no patinan. Se usan en relojes, batidoras y coches.'},
+  {categoria:'sistemas', dificultad:2, enunciado:'¿Qué son las ruedas de fricción?',
+   opciones:['Dos ruedas que se tocan y se arrastran','Dos ruedas unidas por una cadena','Dos ruedas con dientes','Una rueda con una cuerda'],
+   correcta:'A', explicacion:'Se tocan y una arrastra a la otra. Giran en sentido contrario y con el uso se desgastan.'},
+  {categoria:'sistemas', dificultad:2, enunciado:'¿Qué inconveniente tienen las ruedas de fricción?',
+   opciones:['Con el uso se desgastan','Necesitan cadena','Tienen dientes que se rompen','Solo funcionan en bicis'],
+   correcta:'A', explicacion:'Como se arrastran por rozamiento, con el uso se desgastan. Ej.: impresoras.'},
+  {categoria:'sistemas', dificultad:2, enunciado:'¿Dónde se usan ruedas de fricción?',
+   opciones:['En las impresoras','En la cadena de la bici','En los relojes de agujas','En las grúas'],
+   correcta:'A', explicacion:'Las impresoras arrastran el papel con ruedas de fricción.'},
+  {categoria:'sistemas', dificultad:2, enunciado:'Una lavadora o una cinta transportadora transmiten el giro con…',
+   opciones:['Poleas con correa','Piñón y cadena','Ruedas de fricción','Una palanca'],
+   correcta:'A', explicacion:'Una correa une dos poleas y lleva el giro de una a otra.'},
+  {categoria:'sistemas', dificultad:2, enunciado:'Con la cadena de la bici conseguimos dos cosas. ¿Cuáles?',
+   opciones:['Llevar el giro lejos y cambiar la velocidad de giro','Frenar y pitar','Que la bici pese menos y sea más bonita','Que los pedales no giren'],
+   correcta:'A', explicacion:'La cadena lleva el giro de los pedales a la rueda trasera y hace que la rueda gire más rápido que los pedales.'},
+  {categoria:'sistemas', dificultad:3, enunciado:'Las primeras bicis tenían los pedales en la rueda delantera. Para ir rápido, ¿cómo tenía que ser esa rueda?',
+   opciones:['Enorme','Muy pequeña','Cuadrada','Igual que la trasera'],
+   correcta:'A', explicacion:'Los velocípedos tenían una rueda enorme: eran incómodos y peligrosos. La cadena solucionó el problema.'},
+  {categoria:'sistemas', dificultad:3, enunciado:'Para CAMBIAR la velocidad de giro, ¿cómo tienen que ser las dos ruedas?',
+   opciones:['De distinto tamaño','Exactamente iguales','De distinto color','Las dos muy grandes'],
+   correcta:'A', explicacion:'Si las dos ruedas son iguales, giran a la misma velocidad. Para cambiarla, deben ser de distinto tamaño.'},
+
+  // ---------- PARTE 3 · MULTIPLICADOR Y REDUCTOR ----------
+  {categoria:'velocidad', dificultad:1, enunciado:'¿Qué rueda gira más rápido?',
+   opciones:['La pequeña','La grande','Las dos igual','Ninguna gira'],
+   correcta:'A', explicacion:'🔑 La rueda pequeña siempre gira más rápido que la grande.'},
+  {categoria:'velocidad', dificultad:1, enunciado:'Un sistema es MULTIPLICADOR cuando…',
+   opciones:['La motriz es grande y la conducida pequeña','La motriz es pequeña y la conducida grande','Las dos ruedas son iguales','No hay rueda conducida'],
+   correcta:'A', explicacion:'Multiplicador: motriz grande → conducida pequeña. La conducida gira más rápido.'},
+  {categoria:'velocidad', dificultad:1, enunciado:'Un sistema es REDUCTOR cuando…',
+   opciones:['La motriz es pequeña y la conducida grande','La motriz es grande y la conducida pequeña','Las dos ruedas son iguales','La correa está cruzada'],
+   correcta:'A', explicacion:'Reductor: motriz pequeña → conducida grande. La conducida gira más despacio.'},
+  {categoria:'velocidad', dificultad:2, enunciado:'Si las dos ruedas son iguales, el sistema es…',
+   opciones:['Constante','Multiplicador','Reductor','Loco'],
+   correcta:'A', explicacion:'Con ruedas iguales, las dos giran a la misma velocidad: sistema constante.'},
+  {categoria:'velocidad', dificultad:2, enunciado:'En un sistema reductor, la conducida gira más despacio, pero…',
+   opciones:['Con más fuerza','Con menos fuerza','Hacia los dos lados','Sin hacer ruido'],
+   correcta:'A', explicacion:'Lo que pierde en velocidad lo gana en fuerza.'},
+  {categoria:'velocidad', dificultad:2, enunciado:'La bicicleta es un sistema…',
+   opciones:['Multiplicador: el plato grande mueve el piñón pequeño','Reductor: el plato pequeño mueve el piñón grande','Constante: plato y piñón son iguales','No transmite el giro'],
+   correcta:'A', explicacion:'Por cada pedalada, la rueda da varias vueltas.'},
+  {categoria:'velocidad', dificultad:2, enunciado:'Para SUBIR UNA CUESTA en bici conviene usar…',
+   opciones:['Plato pequeño y piñón grande','Plato grande y piñón pequeño','Plato grande y piñón grande','Da igual'],
+   correcta:'A', explicacion:'⛰️ Plato pequeño y piñón grande: avanzas más despacio, pero con menos esfuerzo.'},
+  {categoria:'velocidad', dificultad:2, enunciado:'Para IR RÁPIDO EN LLANO en bici conviene usar…',
+   opciones:['Plato grande y piñón pequeño','Plato pequeño y piñón grande','Plato pequeño y piñón pequeño','Da igual'],
+   correcta:'A', explicacion:'🏁 Plato grande y piñón pequeño: la rueda da muchas vueltas por cada pedalada.'},
+  {categoria:'velocidad', dificultad:2, generar: () => {
+    const z = [10,20,30,40];
+    const z1 = choice(z), z2 = choice(z);
+    const tipo = z1 > z2 ? 'Multiplicador' : z1 < z2 ? 'Reductor' : 'Constante';
+    const exp = z1 > z2 ? 'La motriz es más grande: la conducida gira más rápido.' : z1 < z2 ? 'La motriz es más pequeña: la conducida gira más despacio, pero con más fuerza.' : 'Las dos tienen los mismos dientes: giran a la misma velocidad.';
+    return { enunciado:`Un engranaje motriz de ${z1} dientes mueve otro de ${z2} dientes. ¿Qué tipo de sistema es?`,
+      opciones:[tipo, ...['Multiplicador','Reductor','Constante','Engranaje loco'].filter(t=>t!==tipo)].slice(0,4),
+      correcta:'A', explicacion: exp };
+  }},
+
+  // ---------- PARTE 3 · SENTIDO DE GIRO ----------
+  {categoria:'sentido', dificultad:1, enunciado:'Dos engranajes que encajan giran…',
+   opciones:['En sentido contrario','En el mismo sentido','No giran','Unas veces de cada forma'],
+   correcta:'A', explicacion:'🔁 Dos engranajes juntos giran en sentido contrario.'},
+  {categoria:'sentido', dificultad:1, enunciado:'Dos poleas unidas con una correa normal giran…',
+   opciones:['En el mismo sentido','En sentido contrario','No giran','Una gira y la otra no'],
+   correcta:'A', explicacion:'✅ Con la correa normal, las dos poleas giran en el mismo sentido.'},
+  {categoria:'sentido', dificultad:2, enunciado:'¿Cómo consigues que dos poleas giren en sentido contrario?',
+   opciones:['Cruzando la correa','Usando una correa más larga','Poniendo poleas iguales','No se puede'],
+   correcta:'A', explicacion:'Con la correa cruzada, las poleas giran en sentido contrario.'},
+  {categoria:'sentido', dificultad:2, enunciado:'Tres engranajes en fila. ¿Cómo giran el 1º y el 3º?',
+   opciones:['En el mismo sentido','En sentido contrario','El 3º no gira','Depende del color'],
+   correcta:'A', explicacion:'Cada engranaje gira al revés que el anterior: el 1º y el 3º acaban girando igual.'},
+  {categoria:'sentido', dificultad:2, enunciado:'¿Cómo se llama el engranaje del medio en un tren de tres engranajes?',
+   opciones:['Engranaje loco','Plato','Piñón','Polea móvil'],
+   correcta:'A', explicacion:'El engranaje loco es el engranaje intermedio.'},
+  {categoria:'sentido', dificultad:3, enunciado:'¿Para qué sirve el engranaje loco?',
+   opciones:['Para cambiar el sentido de giro','Para que gire más rápido','Para frenar','Para que no haga ruido'],
+   correcta:'A', explicacion:'El engranaje loco hace que el último engranaje gire en el mismo sentido que el primero.'},
+  {categoria:'sentido', dificultad:2, enunciado:'Dos ruedas de fricción que se tocan giran…',
+   opciones:['En sentido contrario','En el mismo sentido','No giran','Siempre a la misma velocidad'],
+   correcta:'A', explicacion:'Al tocarse y arrastrarse, giran en sentido contrario, como los engranajes.'},
+  {categoria:'sentido', dificultad:3, generar: () => {
+    const n = choice([2,3,4,5]);
+    const dir1 = choice(['derecha','izquierda']), otro = dir1==='derecha' ? 'izquierda' : 'derecha';
+    const dirN = n % 2 ? dir1 : otro;
+    return { enunciado:`Hay ${n} engranajes en fila. El 1º gira hacia la ${dir1}. ¿Hacia dónde gira el último (el ${n}º)?`,
+      opciones:['Hacia la '+dirN, 'Hacia la '+(dirN==='derecha'?'izquierda':'derecha'), 'No gira', 'Cambia de sentido en cada vuelta'],
+      correcta:'A', explicacion:`Cada engranaje gira al revés que el anterior. Los impares (1º, 3º, 5º) giran como el 1º y los pares al revés. El ${n}º gira hacia la ${dirN}.` };
+  }},
+
+  // ---------- PARTE 3 · CÁLCULO DE VUELTAS ----------
+  {categoria:'calculo', dificultad:2, enunciado:'¿Cómo se calculan las vueltas de la conducida por cada vuelta de la motriz?',
+   opciones:['Dientes de la motriz ÷ dientes de la conducida','Dientes de la conducida ÷ dientes de la motriz','Dientes de la motriz × dientes de la conducida','Dientes de la motriz + dientes de la conducida'],
+   correcta:'A', explicacion:'Vueltas de la conducida = dientes de la motriz ÷ dientes de la conducida.'},
+  {categoria:'calculo', dificultad:2, enunciado:'Con poleas, ¿cómo se calculan las vueltas?',
+   opciones:['Igual, pero usando el diámetro en lugar de los dientes','No se pueden calcular','Contando los radios de la rueda','Midiendo la correa'],
+   correcta:'A', explicacion:'Vueltas de la conducida = diámetro de la motriz ÷ diámetro de la conducida.'},
+  {categoria:'calculo', dificultad:2, generar: () => {
+    const zc = choice([10,12,15,20]), k = choice([2,3,4]), zm = zc*k;
+    return { enunciado:`Un engranaje motriz de ${zm} dientes mueve otro de ${zc} dientes. ¿Cuántas vueltas da el pequeño por cada vuelta del grande?`,
+      opciones: opcionesNumericas(k, [zm+zc, zm-zc, zm*zc, 1], ' vueltas'),
+      correcta:'A', explicacion:`${zm} ÷ ${zc} = ${k} vueltas.` };
+  }},
+  {categoria:'calculo', dificultad:3, generar: () => {
+    const casos = []; [30,36,40,42,44,48,50,52].forEach(p => [10,11,12,13,14,15,16].forEach(q => { if(p%q===0 && p/q>=2) casos.push([p,q]); }));
+    const [p,q] = choice(casos), v = p/q;
+    return { enunciado:`El plato de una bici tiene ${p} dientes y el piñón ${q} dientes. ¿Cuántas vueltas da la rueda por cada pedalada? ¿Qué sistema es?`,
+      opciones:[`${v} vueltas · multiplicador`, `${v} vueltas · reductor`, `${p+q} vueltas · multiplicador`, `1 vuelta · constante`],
+      correcta:'A', explicacion:`${p} ÷ ${q} = ${v} vueltas. El plato (grande) mueve al piñón (pequeño): es multiplicador.` };
+  }},
+  {categoria:'calculo', dificultad:3, generar: () => {
+    const dc = choice([5,10,15,20]), k = choice([2,3,4]), dm = dc*k;
+    return { enunciado:`Una polea motriz de ${dm} cm de diámetro mueve con una correa otra de ${dc} cm. ¿Cuántas vueltas da la pequeña por cada vuelta de la grande?`,
+      opciones: opcionesNumericas(k, [dm-dc, dm+dc, 1, k*2], ' vueltas'),
+      correcta:'A', explicacion:`Con poleas se usa el diámetro: ${dm} ÷ ${dc} = ${k} vueltas.` };
+  }}
+];
+
+// "¿De qué grado es…?" · los mismos objetos que el juego de los apuntes (parte 2)
+const OBJETOS_PALANCA = [
+  ['unas tijeras',1,'El tornillo es el apoyo y está en medio.'],
+  ['un balancín',1,'El apoyo está en el centro, entre los dos niños.'],
+  ['una carretilla',2,'La rueda es el apoyo y la carga está en medio.'],
+  ['un cascanueces',2,'La nuez queda entre la bisagra y la mano.'],
+  ['un abrebotellas',2,'La chapa queda entre el apoyo y la mano.'],
+  ['unas pinzas',3,'Los dedos aprietan en medio.'],
+  ['una caña de pescar',3,'Una mano tira en medio y el pez está en la punta.'],
+  ['un martillo sacando un clavo',1,'La cabeza del martillo se apoya en la madera, entre la mano y el clavo.'],
+  ['una pinza de tender',1,'El muelle del centro es el apoyo: aprietas por un lado y se abre por el otro.'],
+  ['una pala',3,'La mano de arriba es el apoyo, la de abajo hace la fuerza en medio y la tierra está al final.']
+];
+OBJETOS_PALANCA.forEach(([obj, g, exp]) => {
+  const nombres = ['de 1er grado','de 2º grado','de 3er grado'];
+  PREGUNTAS.push({ categoria:'grados', dificultad: g===2 ? 1 : 2,
+    enunciado:`¿Qué tipo de palanca es ${obj}?`,
+    opciones:[nombres[g-1], ...nombres.filter((_,i)=>i!==g-1), 'No es una palanca'],
+    correcta:'A', explicacion: exp });
+});
+
+/** Formatea números al estilo español (0,5) */
+function num(n){ return Number(n).toLocaleString('es-ES', {maximumFractionDigits:2}); }
+/** Crea 4 opciones numéricas distintas: la correcta primero y 3 distractores */
+function opcionesNumericas(ok, candidatos, unidad){
+  const usados = new Set([ok]);
+  const malas = [];
+  for(const c of candidatos.concat([ok*2, ok*3, ok+1, ok/2, ok+2, ok*4])){
+    const v = Math.round(c*100)/100;
+    if(v > 0 && !usados.has(v) && malas.length < 3){ usados.add(v); malas.push(v); }
+  }
+  return [ok, ...malas].map(v => num(v) + unidad);
+}
+
+/* ======================================================================
+   4. MUNDOS (NIVELES)
+   Cada mundo se dibuja con "trozos" de mapa (se pegan de izquierda a
+   derecha). Se escriben solo las filas de abajo: arriba se rellena solo.
+   El mapa completo mide 17 filas de alto (la última es el suelo).
+
+   LEYENDA
+   .  vacío               #  bloque sólido          =  plataforma (se atraviesa desde abajo)
+   ^  pinchos             X  compuerta (la abre el mecanismo anterior)
+   b  puente (aparece al activar el mecanismo anterior)
+   P  salida del robot    K  punto de control       D  puerta de salida
+   o  tuerca (puntos)     G  engranaje dorado (pregunta)
+   E  enemigo andador     F  dron volador
+   L  palanca             Y  polea                  M  caja de engranajes
+   H  plataforma móvil horizontal (recorre 9 bloques a la derecha)
+   V  plataforma móvil vertical (sube 8 bloques)
+
+   Las compuertas (X) y puentes (b) pertenecen al mecanismo (L, Y, M)
+   más cercano que tengan a su IZQUIERDA.
+
+   Preguntas de cada mundo:
+   preguntasEngranaje · al coger un engranaje (y por defecto en los mecanismos)
+   preguntasMecanismo · por tipo de mecanismo del escenario (palanca, polea, caja)
+   preguntasPuerta    · para abrir la puerta de salida
+   preguntasGolpe     · preguntas de recuperación al perder una batería
+   ====================================================================== */
+const NIVELES = [
+  {
+    nombre: 'La fábrica de los mecanismos',
+    tema: 'fabrica',
+    intro: 'Parte 1 · ¿Qué es un mecanismo?',
+    preguntasEngranaje: ['mecanismo','partes','movimientos'],
+    preguntasMecanismo: { polea:['partes','mecanismo'], caja:['movimientos','partes'] },
+    preguntasPuerta:    ['partes','movimientos','mecanismo'],
+    preguntasGolpe:     ['mecanismo','partes','movimientos'],
+    trozos: [
+`
+................G.......
+........................
+...........o.o.====.....
+..........=====.........
+........................
+..P...o.o.o...........E.
+########################
+########################`,
+`
+......................
+.......o..o..o........
+..Y...................
+####bbbbbbbbbb########
+####..........########`,
+`
+..............G...........
+..........................
+............=====.........
+..........................
+......====.........====...
+..............F...........
+.o.o...............o.o....
+####..########..##########
+####..########..##########`,
+`
+.............X........
+.............X........
+.............X........
+.............X........
+.K....M......X...E....
+######################
+######################`,
+`
+...................G......
+..........................
+.................===......
+.............###..........
+.........###..............
+.....###.....^^^^.....E...
+##########################
+##########################`,
+`
+........o..o..o.........
+......H.................
+.K......................
+#####..............#####
+#####..............#####`,
+`
+............G...........
+........................
+..........=====.........
+........................
+..K....E............D...
+########################
+########################`
+    ]
+  },
+  {
+    nombre: 'El valle de las palancas y poleas',
+    tema: 'valle',
+    intro: 'Parte 2 · Palancas y poleas',
+    preguntasEngranaje: ['palanca','grados','poleas'],
+    preguntasMecanismo: { palanca:['palanca','grados'], polea:['poleas'] },
+    preguntasPuerta:    ['grados','palanca','poleas'],
+    preguntasGolpe:     ['palanca','grados','poleas'],
+    trozos: [
+`
+..............G.......
+......................
+............=====.....
+......................
+..P..o.o.o.......E....
+######################
+######################`,
+`
+..........X.........
+..........X.........
+..........X.........
+..........X.........
+...L......X....o.o..
+####################
+####################`,
+`
+.............G............
+........###########.......
+........#.................
+........#.................
+........#.................
+........#.................
+........#............F....
+........#.................
+.....V..#.................
+........#.................
+##########################
+##########################`,
+`
+.......o...o...o........
+........................
+..Y.....................
+####bbbbbbbbbbbb########
+####............########`,
+`
+........G.................
+..........................
+.................F........
+......=====...=====.......
+..........................
+.K..^^^^^^^^^^^^^^^^^.....
+##########################
+##########################`,
+`
+......G........X......
+...............X......
+....=====......X......
+...............X......
+.K....E....L...X..E...
+######################
+######################`,
+`
+..o.o.o.....D.......
+####################
+####################`
+    ]
+  },
+  {
+    nombre: 'La sala de la transmisión',
+    tema: 'taller',
+    intro: 'Parte 3 · La transmisión del giro',
+    preguntasEngranaje: ['sistemas','velocidad','sentido','calculo'],
+    preguntasMecanismo: { caja:['sentido','calculo','velocidad'], polea:['sistemas','velocidad'] },
+    preguntasPuerta:    ['calculo','velocidad','sentido'],
+    preguntasGolpe:     ['sistemas','velocidad','sentido','calculo'],
+    trozos: [
+`
+...............G......
+......................
+.........=====........
+......................
+..P..o.o.o.......E....
+######################
+######################`,
+`
+...........X........
+...........X........
+...........X........
+...........X........
+...M.......X...o.o..
+####################
+####################`,
+`
+........F...............
+........................
+........o..o..o.........
+......H.................
+.K......................
+#####..............#####
+#####..............#####`,
+`
+..................G.....
+........................
+................====....
+........................
+...........====.........
+........................
+......====..............
+........................
+..o.o.............E.....
+########################
+########################`,
+`
+.......o...o...o........
+........................
+..Y.....................
+####bbbbbbbbbbbb########
+####^^^^^^^^^^^^########`,
+`
+..............G...........
+...........#########......
+...........#..............
+...........#..............
+...........#..............
+...........#..............
+...........#..............
+...........#..............
+........V..#..............
+.K.........#..............
+##########################
+##########################`,
+`
+..............X...........
+..............X...........
+..............X...........
+..............X...........
+..K....M......X....o......
+##########################
+##########################`,
+`
+.........G............
+......................
+.......=====..........
+......................
+..K...E.......D.......
+######################
+######################`
+    ]
+  }
+  // ← Aquí se pueden añadir nuevos mundos
+];
+
+/* ======================================================================
+   5. SISTEMA DE EVENTOS
+   ====================================================================== */
+const Eventos = {
+  manejadores: {},
+  on(nombre, fn){ (this.manejadores[nombre] = this.manejadores[nombre] || []).push(fn); },
+  emit(nombre, datos){ (this.manejadores[nombre] || []).forEach(fn => fn(datos)); }
+};
+
+/* ======================================================================
+   UTILIDADES
+   ====================================================================== */
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const rnd = (a,b) => a + Math.random()*(b-a);
+const choice = arr => arr[Math.floor(Math.random()*arr.length)];
+const shuffle = arr => { for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];} return arr; };
+const overlap = (a,b) => a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+const fmtTime = s => { s=Math.floor(s); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
+const store = {
+  get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+};
+
+/* ======================================================================
+   SONIDO (sintetizado, sin archivos)
+   ====================================================================== */
+const Sonido = {
+  ctx: null,
+  init(){ if(this.ctx) return; try{ this.ctx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ this.ctx=null; } },
+  tono(f, dur, tipo='square', vol=0.06, deslizar=0, retraso=0){
+    if(!OPCIONES.sonido || !this.ctx) return;
+    const t0 = this.ctx.currentTime + retraso;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = tipo; o.frequency.setValueAtTime(f, t0);
+    if(deslizar) o.frequency.exponentialRampToValueAtTime(Math.max(30, f+deslizar), t0+dur);
+    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+    o.connect(g); g.connect(this.ctx.destination); o.start(t0); o.stop(t0+dur+0.02);
+  },
+  play(n){
+    switch(n){
+      case 'salto':   this.tono(330,.12,'square',.04,300); break;
+      case 'tuerca':  this.tono(988,.06,'square',.04); this.tono(1319,.1,'square',.04,0,.06); break;
+      case 'engranaje': [523,659,784,1047].forEach((f,i)=>this.tono(f,.09,'square',.045,0,i*.06)); break;
+      case 'golpe':   this.tono(200,.3,'sawtooth',.07,-150); break;
+      case 'pisar':   this.tono(500,.12,'square',.05,-350); break;
+      case 'acierto': [659,784,988,1319].forEach((f,i)=>this.tono(f,.12,'triangle',.08,0,i*.08)); break;
+      case 'fallo':   this.tono(220,.18,'square',.06); this.tono(165,.3,'square',.06,0,.18); break;
+      case 'abrir':   this.tono(120,.5,'sawtooth',.05,200); break;
+      case 'pregunta':this.tono(880,.08,'triangle',.06); this.tono(1175,.12,'triangle',.06,0,.08); break;
+      case 'control': this.tono(784,.1,'triangle',.05); this.tono(1047,.15,'triangle',.05,0,.1); break;
+      case 'vida':    [523,784,1047].forEach((f,i)=>this.tono(f,.12,'triangle',.07,0,i*.09)); break;
+    }
+  }
+};
+
+/* ======================================================================
+   6. GESTOR DE PREGUNTAS (Quiz)
+   ====================================================================== */
+const Quiz = {
+  usadas: new Set(),
+  activa: null,          // pregunta que se está mostrando
+  cola: [],              // peticiones pendientes (evita solapamientos)
+  abiertaEn: 0,
+
+  permitida(q){ return true; },   // (filtro reservado por si se quieren ocultar categorías)
+
+  /** Elige una pregunta sin repetir. Prioridad: categoría + dificultad → categoría → dificultad → cualquiera */
+  elegir(cats){
+    const difs = DIFICULTADES[OPCIONES.dificultad].nivelesPregunta;
+    let libres = PREGUNTAS.map((q,i)=>i).filter(i => !this.usadas.has(i) && this.permitida(PREGUNTAS[i]));
+    if(!libres.length){ this.usadas.clear(); libres = PREGUNTAS.map((q,i)=>i).filter(i => this.permitida(PREGUNTAS[i])); }
+    const enCat = i => cats.includes(PREGUNTAS[i].categoria);
+    const enDif = i => difs.includes(PREGUNTAS[i].dificultad);
+    const niveles = [ libres.filter(i=>enCat(i)&&enDif(i)), libres.filter(enCat), libres.filter(enDif), libres ];
+    const grupo = niveles.find(g => g.length);
+    const idx = choice(grupo);
+    this.usadas.add(idx);
+    return PREGUNTAS[idx];
+  },
+
+  /** Pide mostrar una pregunta. opciones: {tipo, cats, alResponder(acierto)} */
+  pedir(opc){
+    this.cola.push(opc);
+    if(!this.activa) this.siguiente();
+  },
+
+  siguiente(){
+    const opc = this.cola.shift();
+    if(!opc) return;
+    const base = this.elegir(opc.cats);
+    // Las preguntas de cálculo generan números nuevos cada vez
+    const q = base.generar ? Object.assign({categoria:base.categoria, dificultad:base.dificultad}, base.generar()) : base;
+    // Barajar opciones manteniendo cuál es la correcta
+    const correctaIdx = 'ABCD'.indexOf(q.correcta);
+    const orden = shuffle([0,1,2,3]);
+    this.activa = { q, opc, orden, correcta: orden.indexOf(correctaIdx), respondida:false };
+    this.abiertaEn = performance.now();
+    G.estado = 'pregunta';
+    UI.mostrarPregunta(this.activa);
+    Sonido.play('pregunta');
+  },
+
+  responder(i){
+    const a = this.activa;
+    if(!a || a.respondida || performance.now()-this.abiertaEn < 350) return;
+    a.respondida = true;
+    const acierto = i === a.correcta;
+    const st = G.stats, cat = a.q.categoria;
+    st.respondidas++; acierto ? st.aciertos++ : st.fallos++;
+    st.porCat[cat] = st.porCat[cat] || {ok:0,total:0};
+    st.porCat[cat].total++; if(acierto) st.porCat[cat].ok++;
+    G.nivelStats[acierto?'ok':'ko']++;
+    a.puntos = 0;
+    if(acierto){
+      a.puntos = Math.round(100 * a.q.dificultad * DIFICULTADES[OPCIONES.dificultad].multPuntos);
+      sumarPuntos(a.puntos, G.player.x+5, G.player.y-6);
+      Efectos.estallido(G.player.x+5, G.player.y+7, ['#a7f070','#73eff7','#ffcd75'], 26);
+      G.flash = {color:'#a7f070', t:.35};
+      Sonido.play('acierto');
+    } else {
+      G.flash = {color:'#ff4060', t:.35}; G.temblor = .3;
+      Sonido.play('fallo');
+    }
+    a.acierto = acierto;
+    UI.resultadoPregunta(a, i);
+  },
+
+  cerrar(){
+    const a = this.activa;
+    if(!a || !a.respondida || performance.now()-this.abiertaEn < 600) return;
+    this.activa = null;
+    UI.ocultar('scrQuestion');
+    if(G.estado === 'pregunta') G.estado = 'jugando';
+    Input.limpiarPulsaciones();
+    a.opc.alResponder && a.opc.alResponder(a.acierto);
+    if(this.cola.length && G.estado === 'jugando') this.siguiente();
+  },
+
+  vaciar(){ this.cola.length = 0; this.activa = null; }
+};
+
+/* ======================================================================
+   7. MOTOR DEL JUEGO
+   ====================================================================== */
+const canvas = $('game');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const G = {
+  estado: 'menu',      // menu · jugando · pregunta · pausa · saliendo · nivel · fin
+  nivelIdx: 0, nivel: null, player: null, camX: 0, camY: 0,
+  vidas: 0, vidasMax: 0, puntos: 0, tiempo: 0, tiempoNivel: 0,
+  stats: null, nivelStats: null, foto: null,
+  flash: null, temblor: 0, t: 0, retrasos: []
+};
+
+function nuevasStats(){ return { respondidas:0, aciertos:0, fallos:0, porCat:{}, tuercas:0, engranajes:0, enemigos:0 }; }
+
+/* ---------- Entrada ---------- */
+const Input = {
+  left:false, right:false, jump:false, action:false,
+  jumpPulsado:false, actionPulsado:false,
+  limpiarPulsaciones(){ this.jumpPulsado=false; this.actionPulsado=false; }
+};
+const TECLAS = {
+  ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
+  Space:'jump', ArrowUp:'jump', KeyW:'jump', KeyE:'action', ArrowDown:'action', KeyS:'action'
+};
+function pulsarControl(k, on, repetido){
+  if(on && !Input[k] && !repetido){ if(k==='jump') Input.jumpPulsado=true; if(k==='action') Input.actionPulsado=true; }
+  Input[k] = on;
+}
+window.addEventListener('keydown', e => {
+  Sonido.init();
+  // Ventana de pregunta
+  if(G.estado === 'pregunta' && Quiz.activa){
+    if(!e.repeat){
+      if(['Digit1','Digit2','Digit3','Digit4','Numpad1','Numpad2','Numpad3','Numpad4'].includes(e.code)){
+        Quiz.responder(parseInt(e.code.slice(-1))-1); e.preventDefault(); return;
+      }
+      if((e.code==='Enter'||e.code==='Space'||e.code==='NumpadEnter') && Quiz.activa.respondida){ Quiz.cerrar(); e.preventDefault(); return; }
+    }
+  }
+  if((e.code==='KeyP'||e.code==='Escape') && !e.repeat){
+    if(G.estado==='jugando') pausar(); else if(G.estado==='pausa') reanudar();
+    e.preventDefault(); return;
+  }
+  const k = TECLAS[e.code];
+  if(k){ pulsarControl(k, true, e.repeat); e.preventDefault(); }
+});
+window.addEventListener('keyup', e => { const k = TECLAS[e.code]; if(k){ Input[k]=false; e.preventDefault(); } });
+window.addEventListener('blur', () => { ['left','right','jump','action'].forEach(k=>Input[k]=false); if(G.estado==='jugando') pausar(); });
+document.addEventListener('visibilitychange', () => { if(document.hidden && G.estado==='jugando') pausar(); });
+
+/* ---------- Carga de nivel ---------- */
+function construirMapa(def){
+  const ALTO = 17;
+  const filas = Array.from({length:ALTO}, () => '');
+  def.trozos.forEach(trozo => {
+    let lineas = trozo.split('\n').filter(l => l.trim().length);
+    const ancho = Math.max(...lineas.map(l=>l.length));
+    while(lineas.length < ALTO) lineas.unshift('');
+    lineas = lineas.slice(-ALTO).map(l => l.padEnd(ancho,'.'));
+    for(let y=0;y<ALTO;y++) filas[y] += lineas[y];
+  });
+  return filas.map(f => f.split(''));
+}
+
+function cargarNivel(idx){
+  const def = NIVELES[idx];
+  const grid = construirMapa(def);
+  const H = grid.length, W = grid[0].length;
+  const N = {
+    def, grid, W, H, ancho: W*TILE,
+    enemigos:[], objetos:[], mecanismos:[], puerta:null, controles:[], plataformas:[],
+    particulas:[], textos:[], engranajesTotal:0, engranajesCogidos:0,
+    spawn:{x:2*TILE, y:13*TILE}, checkpoint:null, animTiles:[]
+  };
+  const vel = DIFICULTADES[OPCIONES.dificultad].velEnemigos;
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const c = grid[y][x], px = x*TILE, py = y*TILE;
+    let borrar = true;
+    switch(c){
+      case 'P': N.spawn = {x:px+3, y:py+2}; break;
+      case 'o': N.objetos.push({tipo:'tuerca', x:px+4, y:py+4, w:8, h:8, fase:Math.random()*6}); break;
+      case 'G': N.objetos.push({tipo:'engranaje', x:px+1, y:py+1, w:14, h:14, fase:Math.random()*6}); N.engranajesTotal++; break;
+      case 'E': N.enemigos.push({tipo:'andador', x:px+1, y:py+2, w:14, h:14, vx:-32*vel, vy:0, vivo:true, ang:0}); break;
+      case 'F': N.enemigos.push({tipo:'dron', x:px+1, y:py+3, w:14, h:10, bx:px+1, by:py+3, t:Math.random()*6, vel, vivo:true, dir:1}); break;
+      case 'L': N.mecanismos.push({tipo:'palanca', x:px, y:py, w:16, h:16, activo:false, espera:0, anim:0, objetivos:[]}); break;
+      case 'Y': N.mecanismos.push({tipo:'polea',   x:px, y:py, w:16, h:16, activo:false, espera:0, anim:0, objetivos:[]}); break;
+      case 'M': N.mecanismos.push({tipo:'caja',    x:px, y:py, w:16, h:16, activo:false, espera:0, anim:0, objetivos:[]}); break;
+      case 'D': N.puerta = {x:px-4, y:py-16, w:24, h:32, abierta:false, apertura:0, espera:0}; break;
+      case 'K': N.controles.push({x:px+4, y:py-8, w:8, h:24, activo:false, ondea:0}); break;
+      case 'H': N.plataformas.push({x:px, y:py, w:48, h:6, ox:px, oy:py, eje:'x', rango:9*TILE, vel:38, t:0, dx:0, dy:0}); break;
+      case 'V': N.plataformas.push({x:px, y:py, w:48, h:6, ox:px, oy:py, eje:'y', rango:-8*TILE, vel:38, t:0, dx:0, dy:0}); break;
+      default: borrar = false;
+    }
+    if(borrar) grid[y][x] = '.';
+  }
+  // Vincular compuertas y puentes al mecanismo más cercano a su izquierda
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const c = grid[y][x];
+    if(c==='X' || c==='b'){
+      let mejor = null;
+      N.mecanismos.forEach(m => { if(m.x <= x*TILE && (!mejor || m.x > mejor.x)) mejor = m; });
+      if(mejor) mejor.objetivos.push({x, y, c});
+    }
+  }
+  N.checkpoint = {...N.spawn};
+  G.nivel = N; G.nivelIdx = idx;
+  G.player = nuevoJugador(N.spawn.x, N.spawn.y);
+  G.camX = clamp(G.player.x - VW*0.35, 0, N.ancho - VW);
+  G.camY = clamp(G.player.y - VH*0.55, 0, N.H*TILE - VH);
+  G.tiempoNivel = 0;
+  G.nivelStats = {ok:0, ko:0, puntos0:G.puntos};
+  G.retrasos = [];
+  Quiz.vaciar();
+  Render.prepararTema(def.tema);
+  UI.banner('MUNDO '+(idx+1), def.nombre.toUpperCase(), def.intro);
+  UI.actualizarHUD(true);
+}
+
+function nuevoJugador(x,y){
+  return { x, y, w:10, h:14, vx:0, vy:0, enSuelo:false, dir:1, coyote:0, buffer:0, inmune:0,
+           anim:0, saliendo:false, visible:true, sobre:null, prevY:y };
+}
+
+/* ---------- Colisiones con el mapa ---------- */
+function celda(tx,ty){ const N=G.nivel; if(ty<0||ty>=N.H) return '.'; if(tx<0||tx>=N.W) return '#'; return N.grid[ty][tx]; }
+function solido(tx,ty){ const c = celda(tx,ty); return c==='#' || c==='X' || c==='B'; }
+function plataformaFija(tx,ty){ return celda(tx,ty)==='='; }
+
+function moverX(e, dx){
+  e.x += dx; let choque = false;
+  const y0 = Math.floor(e.y/TILE), y1 = Math.floor((e.y+e.h-0.01)/TILE);
+  if(dx > 0){
+    const tx = Math.floor((e.x+e.w-0.01)/TILE);
+    for(let ty=y0; ty<=y1; ty++) if(solido(tx,ty)){ e.x = tx*TILE - e.w; choque = true; break; }
+  } else if(dx < 0){
+    const tx = Math.floor(e.x/TILE);
+    for(let ty=y0; ty<=y1; ty++) if(solido(tx,ty)){ e.x = (tx+1)*TILE; choque = true; break; }
+  }
+  if(choque) e.vx = 0;
+  return choque;
+}
+function moverY(e, dy){
+  const pieAntes = e.y + e.h;
+  e.y += dy; e.enSuelo = false;
+  const x0 = Math.floor(e.x/TILE), x1 = Math.floor((e.x+e.w-0.01)/TILE);
+  if(dy > 0){
+    const ty = Math.floor((e.y+e.h-0.01)/TILE);
+    for(let tx=x0; tx<=x1; tx++){
+      if(solido(tx,ty) || (plataformaFija(tx,ty) && pieAntes <= ty*TILE + 0.5)){
+        e.y = ty*TILE - e.h; e.vy = 0; e.enSuelo = true; break;
+      }
+    }
+  } else if(dy < 0){
+    const ty = Math.floor(e.y/TILE);
+    for(let tx=x0; tx<=x1; tx++) if(solido(tx,ty)){ e.y = (ty+1)*TILE; e.vy = 0; break; }
+  }
+}
+
+/* ---------- Jugador ---------- */
+function actualizarJugador(dt){
+  const p = G.player, N = G.nivel;
+  p.prevY = p.y;
+  if(p.saliendo){ p.vx = 0; p.anim += dt; return; }
+
+  // Movimiento horizontal
+  const ac = p.enSuelo ? PHYS.acel : PHYS.acelAire;
+  if(Input.left && !Input.right){ p.vx = Math.max(p.vx - ac*dt, -PHYS.velMax); p.dir = -1; }
+  else if(Input.right && !Input.left){ p.vx = Math.min(p.vx + ac*dt, PHYS.velMax); p.dir = 1; }
+  else { const f = PHYS.frenado*dt; p.vx = Math.abs(p.vx) <= f ? 0 : p.vx - Math.sign(p.vx)*f; }
+
+  // Salto con margen "coyote" y buffer
+  p.coyote = p.enSuelo ? PHYS.coyote : p.coyote - dt;
+  p.buffer = Input.jumpPulsado ? PHYS.bufferSalto : p.buffer - dt;
+  if(p.buffer > 0 && p.coyote > 0){
+    p.vy = -PHYS.salto; p.buffer = 0; p.coyote = 0; p.enSuelo = false; p.sobre = null;
+    Sonido.play('salto');
+    Efectos.polvo(p.x+5, p.y+p.h);
+  }
+  if(!Input.jump && p.vy < -200) p.vy = -200;     // salto variable (más alto si mantienes)
+
+  p.vy = Math.min(p.vy + PHYS.gravedad*dt, PHYS.caidaMax);
+  moverX(p, p.vx*dt);
+  moverY(p, p.vy*dt);
+
+  // Plataformas móviles (solo se pisan desde arriba)
+  p.sobre = null;
+  if(p.vy >= 0){
+    const pieAntes = p.prevY + p.h;
+    for(const pl of N.plataformas){
+      if(p.x+p.w > pl.x+1 && p.x < pl.x+pl.w-1 && pieAntes <= pl.y + 2 && p.y + p.h >= pl.y){
+        p.y = pl.y - p.h; p.vy = 0; p.enSuelo = true; p.sobre = pl; p.coyote = PHYS.coyote; break;
+      }
+    }
+  }
+
+  p.inmune = Math.max(0, p.inmune - dt);
+  p.anim += dt * (Math.abs(p.vx) > 5 ? 1 : 0.3);
+
+  // Pinchos
+  const x0 = Math.floor(p.x/TILE), x1 = Math.floor((p.x+p.w-0.01)/TILE);
+  const y0 = Math.floor(p.y/TILE), y1 = Math.floor((p.y+p.h-0.01)/TILE);
+  for(let ty=y0; ty<=y1; ty++) for(let tx=x0; tx<=x1; tx++){
+    if(celda(tx,ty)==='^' && overlap(p, {x:tx*TILE+2, y:ty*TILE+9, w:12, h:7})){ herir('pinchos'); return; }
+  }
+  // Caída al vacío
+  if(p.y > N.H*TILE + 24){ herir('vacio'); return; }
+}
+
+/* ---------- Plataformas móviles ---------- */
+function actualizarPlataformas(dt){
+  const p = G.player;
+  for(const pl of G.nivel.plataformas){
+    pl.t += dt;
+    // Ida y vuelta con una pequeña parada en cada extremo
+    const periodo = Math.abs(pl.rango)/pl.vel, espera = 0.9;
+    const tt = pl.t % (2*(periodo+espera));
+    let k;
+    if(tt < espera) k = 0;
+    else if(tt < espera+periodo) k = (tt-espera)/periodo;
+    else if(tt < 2*espera+periodo) k = 1;
+    else k = 1 - (tt-2*espera-periodo)/periodo;
+    const k2 = k*k*(3-2*k);                                   // suavizado
+    const nx = pl.eje==='x' ? pl.ox + pl.rango*k2 : pl.ox;
+    const ny = pl.eje==='y' ? pl.oy + pl.rango*k2 : pl.oy;
+    pl.dx = nx - pl.x; pl.dy = ny - pl.y; pl.x = nx; pl.y = ny;
+    if(p.sobre === pl && !p.saliendo){
+      moverX(p, pl.dx);
+      p.y += pl.dy;
+    }
+  }
+}
+
+/* ---------- Enemigos ---------- */
+function actualizarEnemigos(dt){
+  const N = G.nivel, p = G.player;
+  for(const e of N.enemigos){
+    if(!e.vivo){ e.muerte = (e.muerte||0) + dt; continue; }
+    if(e.tipo === 'andador'){
+      e.vy = Math.min(e.vy + PHYS.gravedad*dt, PHYS.caidaMax);
+      const v = e.vx;
+      if(moverX(e, v*dt)) e.vx = -v;          // chocar con pared → darse la vuelta
+      moverY(e, e.vy*dt);
+      // Darse la vuelta en los bordes
+      if(e.enSuelo){
+        const frente = e.vx > 0 ? e.x + e.w + 1 : e.x - 1;
+        const tx = Math.floor(frente/TILE), ty = Math.floor((e.y+e.h+2)/TILE);
+        if(!solido(tx,ty) && !plataformaFija(tx,ty)) e.vx = -e.vx;
+      }
+      e.ang += e.vx*dt/7;
+      if(e.y > N.H*TILE) e.vivo = false;
+    } else if(e.tipo === 'dron'){
+      e.t += dt;
+      const nx = e.bx + Math.sin(e.t*0.9*e.vel)*42;
+      e.dir = nx > e.x ? 1 : -1;
+      e.x = nx; e.y = e.by + Math.sin(e.t*2.4)*10;
+    }
+    // Contacto con el jugador
+    if(!p.saliendo && overlap(p, e)){
+      const pie = p.prevY + p.h;
+      if(p.vy > 0 && pie <= e.y + 6){
+        e.vivo = false; e.muerte = 0;
+        p.vy = -PHYS.salto*0.65;
+        G.stats.enemigos++;
+        sumarPuntos(100, e.x+4, e.y-4);
+        Efectos.estallido(e.x+7, e.y+7, ['#b13e53','#ffcd75','#94b0c2'], 16);
+        Sonido.play('pisar');
+      } else if(p.inmune <= 0){
+        p.vx = (p.x < e.x ? -1 : 1) * 160; p.vy = -220;
+        herir('enemigo');
+      }
+    }
+  }
+}
+
+/* ---------- Objetos, mecanismos, puerta, controles ---------- */
+function actualizarObjetos(dt){
+  const N = G.nivel, p = G.player;
+  for(const o of N.objetos){
+    if(o.cogido) continue;
+    o.fase += dt;
+    if(overlap(p, o)){
+      o.cogido = true;
+      if(o.tipo === 'tuerca'){
+        G.stats.tuercas++; sumarPuntos(10, o.x, o.y-4);
+        Efectos.estallido(o.x+4, o.y+4, ['#94b0c2','#f4f4f4'], 6); Sonido.play('tuerca');
+      } else {
+        N.engranajesCogidos++; G.stats.engranajes++;
+        sumarPuntos(50, o.x, o.y-4);
+        Efectos.estallido(o.x+7, o.y+7, ['#ffcd75','#ef7d57','#f4f4f4'], 20); Sonido.play('engranaje');
+        Eventos.emit('recogerEngranaje', o);
+      }
+    }
+  }
+  // Mecanismos (se activan con la tecla de acción)
+  for(const m of N.mecanismos){
+    m.espera = Math.max(0, m.espera - dt);
+    if(m.activo) m.anim = Math.min(1, m.anim + dt*1.5);
+    m.cerca = !m.activo && Math.abs((p.x+p.w/2) - (m.x+8)) < 18 && Math.abs((p.y+p.h) - (m.y+16)) < 20;
+    if(m.cerca && Input.actionPulsado && G.estado==='jugando'){
+      if(m.espera > 0) UI.toast('Espera '+Math.ceil(m.espera)+' s para volver a intentarlo');
+      else Eventos.emit('activarMecanismo', m);
+    }
+  }
+  // Puerta
+  const d = N.puerta;
+  if(d){
+    d.espera = Math.max(0, d.espera - dt);
+    if(d.abierta) d.apertura = Math.min(1, d.apertura + dt*1.2);
+    const zona = {x:d.x+6, y:d.y+4, w:12, h:28};
+    if(!d.abierta && !p.saliendo && overlap(p, zona) && G.estado==='jugando'){
+      if(d.espera <= 0) Eventos.emit('llegarPuerta', d);
+      else { p.x = d.x + 6 - p.w - 1; p.vx = 0; }
+    }
+  }
+  // Puntos de control
+  for(const k of N.controles){
+    k.ondea += dt;
+    if(!k.activo && overlap(p, k)){
+      N.controles.forEach(c=>c.activo=false);
+      k.activo = true; N.checkpoint = {x:k.x-1, y:k.y+10};
+      Efectos.estallido(k.x+4, k.y+2, ['#38b764','#a7f070'], 10);
+      Sonido.play('control'); UI.toast('¡Punto de control!');
+    }
+  }
+  // Tiles animados (puentes que aparecen)
+  N.animTiles = N.animTiles.filter(a => (a.t += dt) < 0.5);
+}
+
+/* ---------- Daño y puntos ---------- */
+function herir(motivo){
+  const p = G.player;
+  if(p.inmune > 0 && motivo === 'enemigo') return;
+  G.vidas = Math.max(0, G.vidas - 1);
+  UI.actualizarHUD(true, true);
+  Sonido.play('golpe');
+  G.temblor = .35; G.flash = {color:'#ff4060', t:.25};
+  Efectos.estallido(p.x+5, Math.min(p.y+7, G.nivel.H*TILE-8), ['#ff4060','#ffcd75','#f4f4f4'], 18);
+  p.inmune = 2;
+  if(motivo !== 'enemigo'){
+    // Volver al último punto de control
+    p.x = G.nivel.checkpoint.x; p.y = G.nivel.checkpoint.y; p.vx = 0; p.vy = 0; p.sobre = null;
+  }
+  Eventos.emit('chocarEnemigo', {motivo});
+}
+
+function sumarPuntos(n, x, y){
+  G.puntos += n;
+  G.nivel.textos.push({x, y, txt:'+'+n, t:0, color: n>=100 ? '#a7f070' : '#ffcd75'});
+}
+
+function retrasar(seg, fn){ G.retrasos.push({t:seg, fn}); }
+
+/* ======================================================================
+   MANEJADORES DE EVENTOS EDUCATIVOS
+   ====================================================================== */
+function catsNivel(clave){
+  const def = G.nivel.def;
+  return def[clave].slice();
+}
+
+// EVENTO 1 · Recoger un engranaje
+Eventos.on('recogerEngranaje', () => {
+  Quiz.pedir({ tipo:'⚙ ENGRANAJE', cats: catsNivel('preguntasEngranaje'),
+    alResponder: ok => UI.toast(ok ? '¡Engranaje instalado en la fábrica!' : 'Engranaje guardado. ¡Repasa la explicación!') });
+});
+
+// EVENTO 2 · Chocar con un enemigo / pinchos / caída → pregunta de recuperación
+Eventos.on('chocarEnemigo', datos => {
+  const ultima = G.vidas <= 0;
+  retrasar(0.45, () => {
+    Quiz.pedir({ tipo: ultima ? '⚠ ÚLTIMA OPORTUNIDAD' : '♥ RECUPERACIÓN', cats: catsNivel('preguntasGolpe'),
+      alResponder: ok => {
+        if(ok){
+          G.vidas = Math.min(G.vidasMax, G.vidas + 1);
+          G.nivel.textos.push({x:G.player.x-6, y:G.player.y-10, txt:'+1 VIDA', t:0, color:'#a7f070'});
+          Sonido.play('vida'); UI.actualizarHUD(true);
+        } else if(G.vidas <= 0){
+          Eventos.emit('sinVidas');
+        }
+      }});
+  });
+});
+
+// EVENTO 3 · Activar un mecanismo del escenario
+Eventos.on('activarMecanismo', m => {
+  const nombres = {palanca:'PALANCA', polea:'POLEA', caja:'CAJA DE ENGRANAJES'};
+  const pm = G.nivel.def.preguntasMecanismo || {};
+  Quiz.pedir({ tipo:'🔧 '+nombres[m.tipo], cats: pm[m.tipo] || catsNivel('preguntasEngranaje'),
+    alResponder: ok => {
+      if(ok){
+        m.activo = true; Sonido.play('abrir'); G.temblor = .2;
+        m.objetivos.forEach((o,i) => retrasar(0.15 + i*0.07, () => {
+          G.nivel.grid[o.y][o.x] = o.c==='X' ? '.' : 'B';
+          G.nivel.animTiles.push({x:o.x, y:o.y, t:0, tipo:o.c});
+          Efectos.estallido(o.x*TILE+8, o.y*TILE+8, ['#ffcd75','#73eff7'], 5);
+        }));
+        UI.toast(m.tipo==='polea' ? '¡La polea ha subido el puente!' : m.tipo==='caja' ? '¡Los engranajes abren la compuerta!' : '¡Mecanismo activado!');
+      } else {
+        m.espera = DIFICULTADES[OPCIONES.dificultad].esperaFallo;
+        UI.toast('El mecanismo no responde. Inténtalo en '+m.espera+' s');
+      }
+    }});
+});
+
+// EVENTO 4 · Llegar a la puerta de salida
+Eventos.on('llegarPuerta', d => {
+  Quiz.pedir({ tipo:'🚪 PUERTA DE SALIDA', cats: catsNivel('preguntasPuerta'),
+    alResponder: ok => {
+      const p = G.player;
+      if(ok){
+        d.abierta = true; Sonido.play('abrir');
+        p.saliendo = true; p.x = d.x + 7; p.vx = 0;
+        G.estado = 'saliendo';
+        retrasar(1.4, () => Eventos.emit('nivelCompletado'));
+      } else {
+        d.espera = 3; p.x = d.x - p.w - 2; p.vx = -60;
+        UI.toast('La puerta sigue cerrada. Vuelve a intentarlo');
+      }
+    }});
+});
+
+// EVENTO 5 · Perder todas las vidas
+Eventos.on('sinVidas', () => {
+  Quiz.vaciar();
+  G.estado = 'fin';
+  UI.mostrarResultados(false);
+});
+
+// EVENTO 6 · Completar un nivel
+Eventos.on('nivelCompletado', () => {
+  const N = G.nivel;
+  const bonusTiempo = Math.max(0, 1500 - Math.floor(G.tiempoNivel)*5);
+  const bonusVidas = G.vidas * 150;
+  G.puntos += bonusTiempo + bonusVidas;
+  G.estado = 'nivel';
+  UI.mostrarNivelCompletado({ bonusTiempo, bonusVidas, puntosNivel: G.puntos - G.nivelStats.puntos0,
+    ok:G.nivelStats.ok, ko:G.nivelStats.ko, tiempo:G.tiempoNivel, eng:N.engranajesCogidos, engT:N.engranajesTotal });
+});
+
+/* ======================================================================
+   EFECTOS (partículas)
+   ====================================================================== */
+const Efectos = {
+  estallido(x,y,colores,n){
+    const P = G.nivel.particulas;
+    for(let i=0;i<n;i++){ const a = rnd(0,Math.PI*2), v = rnd(30,130);
+      P.push({x,y,vx:Math.cos(a)*v, vy:Math.sin(a)*v-40, vida:rnd(.35,.8), t:0, color:choice(colores), s:choice([1,2,2,3])}); }
+  },
+  polvo(x,y){
+    const P = G.nivel.particulas;
+    for(let i=0;i<5;i++) P.push({x:x+rnd(-4,4), y, vx:rnd(-30,30), vy:rnd(-30,-5), vida:.3, t:0, color:'#94b0c2', s:1, sinG:true});
+  },
+  actualizar(dt){
+    const N = G.nivel;
+    N.particulas = N.particulas.filter(q => { q.t+=dt; q.x+=q.vx*dt; q.y+=q.vy*dt; if(!q.sinG) q.vy+=400*dt; return q.t<q.vida; });
+    N.textos = N.textos.filter(t => { t.t+=dt; t.y-=22*dt; return t.t<1; });
+  }
+};
+
+/* ---------- Actualización general ---------- */
+function actualizar(dt){
+  G.t += dt;
+  if(G.flash){ G.flash.t -= dt; if(G.flash.t<=0) G.flash=null; }
+  G.temblor = Math.max(0, G.temblor - dt);
+  if(!G.nivel) return;
+
+  if(G.estado === 'jugando' || G.estado === 'saliendo'){
+    G.tiempo += dt; G.tiempoNivel += dt;
+    actualizarPlataformas(dt);
+    actualizarJugador(dt);
+    if(G.estado === 'jugando' || G.estado === 'saliendo') actualizarEnemigos(dt);
+    actualizarObjetos(dt);
+    Efectos.actualizar(dt);
+    // Eventos retrasados
+    const listos = [];
+    G.retrasos = G.retrasos.filter(r => { r.t -= dt; if(r.t<=0){ listos.push(r); return false; } return true; });
+    listos.forEach(r => r.fn());
+    Input.limpiarPulsaciones();
+    // Cámara
+    const objetivo = clamp(G.player.x + G.player.w/2 - VW*0.4 + G.player.dir*20, 0, G.nivel.ancho - VW);
+    G.camX += (objetivo - G.camX) * Math.min(1, dt*6);
+    const objY = clamp(G.player.y + G.player.h/2 - VH*0.58, 0, G.nivel.H*TILE - VH);
+    G.camY += (objY - G.camY) * Math.min(1, dt*5);
+    UI.actualizarHUD();
+  } else if(G.estado === 'pregunta'){
+    G.tiempo += dt; G.tiempoNivel += dt;     // el tiempo de pensar también cuenta
+    Efectos.actualizar(dt);                  // las partículas siguen (no se congela del todo)
+    UI.actualizarHUD();
+  }
+}
+
+/* ======================================================================
+   8. RENDER (pixel art)
+   ====================================================================== */
+const PALETA = { k:'#1a1c2c', g:'#94b0c2', w:'#f4f4f4', b:'#566c86', c:'#73eff7', o:'#ef7d57', y:'#ffcd75', r:'#b13e53', n:'#333c57' };
+const SPRITES = {
+  cabeza: [
+    "........k.......",
+    ".......kyk......",
+    "........k.......",
+    "....kkkkkkkkk...",
+    "...kwgggggggbk..",
+    "...kgkkkkkkkgk..",
+    "...kgkcckcckgk..",
+    "...kgkkkkkkkgk..",
+    "...kbgggggggbk..",
+    "....kkkkkkkkk...",
+    "....kbgoogbk....",
+    "...kgkbggbkgk...",
+    "....kkbbbbkk...."],
+  quieto: [".....kbk.kbk....",".....kbk.kbk....","....kkkk.kkkk..."],
+  paso1:  ["....kbk...kbk...","....kbk...kbk...","...kkk.....kkk.."],
+  paso2:  ["......kbkbk.....","......kbkbk.....",".....kkkkkk....."],
+  salto:  [".....kbbbbk.....","....kk....kk....","................"]
+};
+const Render = {
+  sprites:{}, tiles:{}, tema:null, fondo:null,
+
+  init(){
+    ['quieto','paso1','paso2','salto'].forEach(n => {
+      const filas = SPRITES.cabeza.concat(SPRITES[n]);
+      this.sprites[n] = [this.crearSprite(filas,false), this.crearSprite(filas,true)];
+    });
+  },
+  crearSprite(filas, espejo){
+    const c = document.createElement('canvas'); c.width=16; c.height=16;
+    const x = c.getContext('2d');
+    filas.forEach((f,y) => [...f].forEach((ch,i) => {
+      if(ch!=='.'){ x.fillStyle = PALETA[ch]; x.fillRect(espejo?15-i:i, y, 1, 1); }
+    }));
+    return c;
+  },
+
+  /* Crea los bloques del tema (fábrica o valle) */
+  prepararTema(tema){
+    this.tema = tema;
+    const T = tema==='valle'
+      ? {base:'#5b3a3f', luz:'#7a4f4a', sombra:'#2e1b24', top:'#38b764', top2:'#257179', acento:'#a7f070', viga:'#a0663a', viga2:'#6b3f22', puente:'#c88a4a'}
+      : tema==='taller'
+      ? {base:'#2c3e40', luz:'#45605f', sombra:'#142022', top:'#d98c4a', top2:'#5a3418', acento:'#e8c070', viga:'#d4a54a', viga2:'#7a5a20', puente:'#e8c070'}
+      : {base:'#333c57', luz:'#566c86', sombra:'#1a1c2c', top:'#ffcd75', top2:'#1a1c2c', acento:'#94b0c2', viga:'#ef7d57', viga2:'#8a3b2a', puente:'#41a6f6'};
+    const hacer = fn => { const c=document.createElement('canvas'); c.width=c.height=16; const x=c.getContext('2d'); fn(x); return c; };
+    const px = (x,X,Y,w,h,col) => { x.fillStyle=col; x.fillRect(X,Y,w,h); };
+    const interior = x => {
+      px(x,0,0,16,16,T.base); px(x,0,0,16,1,T.luz); px(x,0,0,1,16,T.luz); px(x,15,0,1,16,T.sombra); px(x,0,15,16,1,T.sombra);
+      if(tema==='valle'){ [[3,4],[10,7],[6,11],[12,13],[2,9]].forEach(([a,b])=>px(x,a,b,2,1,T.luz)); }
+      else { [[2,2],[13,2],[2,13],[13,13]].forEach(([a,b])=>{px(x,a,b,1,1,T.acento);px(x,a+1,b+1,1,1,T.sombra);}); px(x,4,7,8,1,T.sombra); }
+    };
+    this.tiles = {
+      interior: hacer(interior),
+      superior: hacer(x => {
+        interior(x);
+        if(tema==='valle'){ px(x,0,0,16,3,T.top); px(x,0,3,16,1,T.top2); [1,5,9,13].forEach(a=>px(x,a,-0,1,1,T.acento)); px(x,3,4,1,1,T.top); px(x,11,4,1,1,T.top); }
+        else { px(x,0,0,16,4,T.top); for(let i=-4;i<16;i+=4) for(let r=0;r<4;r++) px(x,i+r,r,2,1,T.top2); px(x,0,4,16,1,T.sombra); }
+      }),
+      viga: hacer(x => {
+        if(tema==='valle'){ px(x,0,0,16,5,T.viga); px(x,0,4,16,1,T.viga2); px(x,7,0,1,5,T.viga2); px(x,3,2,1,1,'#3a2216'); px(x,12,2,1,1,'#3a2216'); px(x,0,0,16,1,'#d79a5c'); }
+        else { px(x,0,0,16,2,T.viga); px(x,0,6,16,2,T.viga); px(x,0,1,16,1,T.viga2);
+          for(let i=0;i<16;i++){ const k=i%8; px(x,i,2+(k<4?k:7-k),1,1,T.viga); } px(x,0,0,16,1,'#ffb08a'); }
+      }),
+      pinchos: hacer(x => {
+        px(x,0,14,16,2,'#333c57');
+        for(let s=0;s<4;s++) for(let r=0;r<6;r++){ const w=Math.floor(r/1.5)+1; px(x,s*4+2-Math.floor(w/2),8+r,w,1,r<2?'#f4f4f4':'#94b0c2'); }
+      }),
+      compuerta: hacer(x => {
+        px(x,1,0,14,16,'#ffcd75'); for(let i=-16;i<16;i+=6) for(let r=0;r<16;r++) px(x,clamp(i+r,1,14),r,2,1,'#1a1c2c');
+        px(x,0,0,1,16,'#1a1c2c'); px(x,15,0,1,16,'#1a1c2c'); px(x,3,0,1,16,'#566c86'); px(x,12,0,1,16,'#566c86');
+      }),
+      fantasma: hacer(x => { for(let i=0;i<16;i+=3){ px(x,i,0,2,1,T.puente); px(x,i,5,2,1,T.puente); } px(x,0,0,1,6,T.puente); }),
+      puente: hacer(x => {
+        if(tema==='valle'){ px(x,0,0,16,6,T.puente); [3,7,11,15].forEach(a=>px(x,a,0,1,6,'#7a4a24')); px(x,0,0,16,1,'#e6b071'); px(x,0,5,16,1,'#7a4a24'); }
+        else { px(x,0,0,16,6,'#29366f'); px(x,0,0,16,2,T.puente); px(x,0,5,16,1,T.puente); [1,5,9,13].forEach(a=>px(x,a,2,2,3,'#73eff7')); }
+      })
+    };
+    // Elementos fijos del fondo (aleatorios pero estables)
+    let semilla = 7; const r = () => (semilla = (semilla*9301+49297)%233280)/233280;
+    const W = G.nivel ? G.nivel.ancho : 3000;
+    this.fondo = { edificios:[], engranajes:[], montes:[], montes2:[] };
+    for(let x=-40; x<W*0.25+VW; ){ const w = 30+r()*50, h = 40+r()*80; this.fondo.edificios.push({x,w,h,chim:r()<.5, luces:Array.from({length:12},()=>r()<.35)}); x += w + 4 + r()*16; }
+    for(let x=0; x<W*0.45+VW; x+=110+r()*90) this.fondo.engranajes.push({x, y:40+r()*90, rad:18+r()*30, dientes:8+Math.floor(r()*6), vel:(r()<.5?-1:1)*(0.2+r()*0.4)});
+    for(let x=-60; x<W*0.15+VW+60; x+=50+r()*40) this.fondo.montes.push({x, h:70+r()*80});
+    for(let x=-60; x<W*0.35+VW+60; x+=35+r()*30) this.fondo.montes2.push({x, h:30+r()*50});
+  },
+
+  engranaje(c, x, y, rad, dientes, ang, relleno, borde, hueco){
+    c.save(); c.translate(x,y); c.rotate(ang); c.beginPath();
+    const ri = rad*0.72, paso = Math.PI*2/dientes;
+    for(let i=0;i<dientes;i++){
+      const a = i*paso;
+      c.lineTo(Math.cos(a-paso*.3)*ri, Math.sin(a-paso*.3)*ri);
+      c.lineTo(Math.cos(a-paso*.16)*rad, Math.sin(a-paso*.16)*rad);
+      c.lineTo(Math.cos(a+paso*.16)*rad, Math.sin(a+paso*.16)*rad);
+      c.lineTo(Math.cos(a+paso*.3)*ri, Math.sin(a+paso*.3)*ri);
+    }
+    c.closePath(); c.fillStyle = relleno; c.fill();
+    if(borde){ c.strokeStyle = borde; c.lineWidth = 1; c.stroke(); }
+    if(hueco){ c.beginPath(); c.arc(0,0,rad*0.28,0,Math.PI*2); c.fillStyle = hueco; c.fill(); }
+    c.restore();
+  },
+
+  /* Letras pixeladas 3x5 para textos flotantes */
+  FUENTE: {'0':'111101101101111','1':'010110010010111','2':'111001111100111','3':'111001111001111','4':'101101111001001',
+    '5':'111100111001111','6':'111100111101111','7':'111001010010010','8':'111101111101111','9':'111101111001111',
+    '+':'000010111010000','-':'000000111000000','E':'111100110100111','V':'101101101101010','I':'111010010010111',
+    'D':'110101101101110','A':'010101111101101','!':'010010010000010',' ':'000000000000000'},
+  texto(str, x, y, color, esc=1){
+    x = Math.round(x); y = Math.round(y);
+    [...str].forEach((ch,i) => {
+      const g = this.FUENTE[ch] || this.FUENTE[' '];
+      for(let k=0;k<15;k++) if(g[k]==='1'){
+        const gx = x + i*4*esc + (k%3)*esc, gy = y + Math.floor(k/3)*esc;
+        ctx.fillStyle = '#000'; ctx.fillRect(gx+esc, gy+esc, esc, esc);
+        ctx.fillStyle = color; ctx.fillRect(gx, gy, esc, esc);
+      }
+    });
+  },
+
+  dibujarFondo(cam){
+    const c = ctx, F = this.fondo, t = G.t;
+    if(this.tema === 'valle'){
+      const gr = c.createLinearGradient(0,0,0,VH); gr.addColorStop(0,'#2b1640'); gr.addColorStop(.45,'#7d2f5a'); gr.addColorStop(.75,'#ef7d57'); gr.addColorStop(1,'#ffcd75');
+      c.fillStyle = gr; c.fillRect(0,0,VW,VH);
+      c.fillStyle = '#ffe9a8'; c.beginPath(); c.arc(240 - cam*0.05, 105, 30, 0, Math.PI*2); c.fill();
+      c.fillStyle = '#ffd98a'; for(let i=0;i<4;i++) c.fillRect(210 - cam*0.05, 96+i*8, 60, 2);
+      // Montañas lejanas
+      c.fillStyle = '#6a2c55'; c.beginPath(); c.moveTo(0,VH);
+      F.montes.forEach(m => { const x = m.x - cam*0.15; c.lineTo(x, VH-40-m.h*0.6); c.lineTo(x+30, VH-40-m.h*0.36); });
+      c.lineTo(VW,VH); c.fill();
+      // Colinas cercanas con balancines (palancas) y molinos
+      c.fillStyle = '#3d1f3f'; c.beginPath(); c.moveTo(0,VH);
+      F.montes2.forEach(m => { const x = m.x - cam*0.35; c.lineTo(x, VH-25-m.h*0.6); c.lineTo(x+20, VH-25-m.h*0.48); });
+      c.lineTo(VW,VH); c.fill();
+      F.engranajes.forEach((g,i) => {
+        const x = g.x - cam*0.35; if(x<-60||x>VW+60) return;
+        const y = VH-55-(i%3)*10;
+        if(i%2){ // molino: rueda con aspas (mecanismo)
+          c.fillStyle='#2b1530'; c.fillRect(x-2,y,4,60);
+          c.save(); c.translate(x,y); c.rotate(t*g.vel); c.fillStyle='#2b1530';
+          for(let a=0;a<4;a++){ c.rotate(Math.PI/2); c.fillRect(-1,0,3,22); } c.restore();
+        } else { // balancín
+          c.fillStyle='#2b1530'; c.beginPath(); c.moveTo(x,y+12); c.lineTo(x-7,y+26); c.lineTo(x+7,y+26); c.fill();
+          c.save(); c.translate(x,y+12); c.rotate(Math.sin(t*0.8+i)*0.25); c.fillRect(-26,-2,52,3); c.restore();
+        }
+      });
+    } else if(this.tema === 'taller'){
+      // Sala de transmisión: engranajes que encajan (giran en sentido contrario) y una cadena de bici
+      const gr = c.createLinearGradient(0,0,0,VH); gr.addColorStop(0,'#0b1518'); gr.addColorStop(.6,'#14292e'); gr.addColorStop(1,'#1d3a40');
+      c.fillStyle = gr; c.fillRect(0,0,VW,VH);
+      const offP = -(cam*0.15)%40;
+      c.fillStyle = '#0f1f22'; for(let x=offP; x<VW; x+=40) c.fillRect(x, 0, 2, VH);
+      F.engranajes.forEach((g,i) => {
+        const x = g.x - cam*0.4; if(x<-90||x>VW+90) return;
+        const r1 = g.rad*0.8, r2 = r1*0.6, w = t*g.vel;
+        this.engranaje(c, x, g.y, r1, 12, w, '#21393d', null, '#0f1f22');
+        // el segundo engranaje gira al revés y más rápido (es más pequeño)
+        this.engranaje(c, x + r1 + r2 - 2, g.y + (i%2? -6 : 6), r2, 8, -w*r1/r2 + 0.2, '#2a4448', null, '#0f1f22');
+      });
+      // Cadena: plato y piñón unidos (parallax medio)
+      const baseX = -(cam*0.6) % 260;
+      for(let bx = baseX; bx < VW+260; bx += 260){
+        const pX = bx+40, qX = bx+170, y0 = 60, rp = 18, rq = 8;
+        this.engranaje(c, pX, y0, rp, 16, t*0.8, '#33545a', null, '#14292e');
+        this.engranaje(c, qX, y0, rq, 8, t*0.8*rp/rq, '#33545a', null, '#14292e');
+        c.fillStyle = '#5c8a8f';
+        const L = qX - pX, per = 2*L + Math.PI*(rp+rq), off = (t*0.8*rp*1.0) % 8;
+        for(let d = off; d < per; d += 8){
+          let px, py;
+          if(d < L){ px = pX + d; py = y0 - rp + (rp-rq)*d/L; }
+          else if(d < L + Math.PI*rq){ const a = -Math.PI/2 + (d-L)/rq; px = qX + Math.cos(a)*rq; py = y0 + Math.sin(a)*rq; }
+          else if(d < 2*L + Math.PI*rq){ const k = (d - L - Math.PI*rq)/L; px = qX - k*L; py = y0 + rq + (rp-rq)*k; }
+          else { const a = Math.PI/2 + (d-2*L-Math.PI*rq)/rp; px = pX + Math.cos(a)*rp; py = y0 + Math.sin(a)*rp; }
+          c.fillRect(Math.round(px)-1, Math.round(py)-1, 2, 2);
+        }
+      }
+    } else {
+      const gr = c.createLinearGradient(0,0,0,VH); gr.addColorStop(0,'#0b0c16'); gr.addColorStop(.6,'#191e3b'); gr.addColorStop(1,'#222a50');
+      c.fillStyle = gr; c.fillRect(0,0,VW,VH);
+      // Edificios de fábrica
+      F.edificios.forEach(b => {
+        const x = b.x - cam*0.2; if(x+b.w<0||x>VW) return;
+        const y = VH - 40 - b.h;
+        c.fillStyle = '#12152b'; c.fillRect(x, y, b.w, b.h+40);
+        if(b.chim){ c.fillRect(x+b.w*0.6, y-26, 7, 26); c.fillStyle='#2a2f4f'; c.fillRect(x+b.w*0.6-1, y-28, 9, 3);
+          // humo
+          for(let s=0;s<3;s++){ const k=(t*0.4+s/3)%1; c.fillStyle=`rgba(148,176,194,${0.18*(1-k)})`; c.beginPath(); c.arc(x+b.w*0.6+3+k*10, y-30-k*30, 3+k*6, 0, Math.PI*2); c.fill(); } }
+        b.luces.forEach((on,i) => { if(!on) return; const wx = x+4+(i%3)*Math.max(8,(b.w-10)/3), wy = y+8+Math.floor(i/3)*14;
+          if(wx < x+b.w-5){ c.fillStyle = (Math.sin(t*2+i)>0.95)?'#ffe9a8':'#ffcd75aa'; c.fillRect(wx, wy, 4, 5); } });
+      });
+      // Engranajes gigantes del fondo
+      F.engranajes.forEach(g => { const x = g.x - cam*0.45; if(x<-60||x>VW+60) return;
+        this.engranaje(c, x, g.y, g.rad, g.dientes, t*g.vel, '#1d2342', null, '#13152a'); });
+      // Tuberías
+      const off = -(cam*0.7)%64;
+      c.fillStyle = '#2b3358'; c.fillRect(0, 44, VW, 6); c.fillStyle='#3a4470'; c.fillRect(0,44,VW,1);
+      for(let x=off; x<VW; x+=64){ c.fillStyle='#3a4470'; c.fillRect(x,42,4,10); }
+    }
+  },
+
+  dibujarMapa(cam){
+    const N = G.nivel, c = ctx;
+    const x0 = Math.max(0, Math.floor(cam/TILE)), x1 = Math.min(N.W-1, Math.floor((cam+VW)/TILE)+1);
+    for(let y=0;y<N.H;y++) for(let x=x0;x<=x1;x++){
+      const ch = N.grid[y][x]; if(ch==='.') continue;
+      const sx = Math.round(x*TILE - cam), sy = y*TILE;
+      let img = null;
+      if(ch==='#') img = (y>0 && (N.grid[y-1][x]==='#')) ? this.tiles.interior : this.tiles.superior;
+      else if(ch==='=') img = this.tiles.viga;
+      else if(ch==='^') img = this.tiles.pinchos;
+      else if(ch==='X') img = this.tiles.compuerta;
+      else if(ch==='b'){ c.globalAlpha = 0.45+0.25*Math.sin(G.t*4); c.drawImage(this.tiles.fantasma, sx, sy); c.globalAlpha=1; continue; }
+      else if(ch==='B') img = this.tiles.puente;
+      if(img) c.drawImage(img, sx, sy);
+    }
+    // Animaciones: compuertas que suben y puentes que aparecen
+    N.animTiles.forEach(a => {
+      const sx = Math.round(a.x*TILE - cam), sy = a.y*TILE, k = a.t/0.5;
+      if(a.tipo==='X'){ c.globalAlpha = 1-k; c.drawImage(this.tiles.compuerta, sx, sy - k*24); c.globalAlpha = 1; }
+      else { c.fillStyle = `rgba(255,255,255,${0.7*(1-k)})`; c.fillRect(sx, sy, 16, 6); }
+    });
+  },
+
+  dibujarMecanismo(m, cam){
+    const c = ctx, x = Math.round(m.x - cam), y = m.y, k = m.anim;
+    if(x < -40 || x > VW+40) return;
+    if(m.tipo === 'palanca'){
+      c.fillStyle='#1a1c2c'; c.fillRect(x+2,y+13,12,3);
+      c.fillStyle='#94b0c2'; c.beginPath(); c.moveTo(x+8,y+7); c.lineTo(x+3,y+14); c.lineTo(x+13,y+14); c.fill();
+      const ang = 0.5 - k*1.0;
+      c.save(); c.translate(x+8,y+8); c.rotate(ang);
+      c.fillStyle='#ef7d57'; c.fillRect(-12,-1.5,24,3); c.fillStyle='#8a3b2a'; c.fillRect(-12,0.5,24,1);
+      c.fillStyle = m.activo ? '#38b764' : '#b13e53'; c.beginPath(); c.arc(12,0,3,0,Math.PI*2); c.fill();
+      c.restore();
+    } else if(m.tipo === 'polea'){
+      c.fillStyle='#566c86'; c.fillRect(x+1,y-26,3,42); c.fillRect(x+1,y-26,18,3);
+      c.fillStyle='#333c57'; c.fillRect(x+4,y-25,15,1);
+      const giro = m.activo ? G.t*6 : 0;
+      this.engranaje(c, x+16, y-19, 5, 6, giro, '#94b0c2', '#1a1c2c', '#1a1c2c');
+      const caja = y + 6 - k*26;
+      c.strokeStyle='#f4f4f4'; c.lineWidth=1; c.beginPath();
+      c.moveTo(x+21.5,y-19); c.lineTo(x+21.5,caja); c.moveTo(x+10.5,y-19); c.lineTo(x+10.5, y+4 - (1-k)*4); c.stroke();
+      c.fillStyle='#ffcd75'; c.fillRect(x+9,y+3-(1-k)*4,3,3);
+      c.fillStyle='#a0663a'; c.fillRect(x+17,caja,9,9); c.fillStyle='#6b3f22'; c.fillRect(x+17,caja,9,1); c.fillRect(x+21,caja,1,9);
+      c.fillStyle = m.activo?'#38b764':'#b13e53'; c.fillRect(x+1,y-29,3,3);
+    } else {
+      c.fillStyle='#1a1c2c'; c.fillRect(x-3,y+1,22,15); c.fillStyle='#333c57'; c.fillRect(x-2,y+2,20,13);
+      const g = m.activo ? G.t*3 : 0;
+      this.engranaje(c, x+4, y+9, 6, 8, g, m.activo?'#ffcd75':'#566c86', '#1a1c2c', '#1a1c2c');
+      this.engranaje(c, x+13, y+8, 4.2, 6, -g*1.4+0.3, m.activo?'#ef7d57':'#566c86', '#1a1c2c', '#1a1c2c');
+      c.fillStyle = m.activo?'#38b764':(Math.sin(G.t*6)>0?'#b13e53':'#5a1f2a'); c.fillRect(x+7,y-2,4,3);
+    }
+    // Indicador de interacción
+    if(m.cerca){
+      const by = y - (m.tipo==='polea'?46:20) + Math.sin(G.t*5)*2;
+      c.fillStyle = '#1a1c2c'; c.fillRect(x+3, by, 11, 11);
+      c.fillStyle = m.espera>0 ? '#b13e53' : '#ffcd75'; c.fillRect(x+4, by+1, 9, 9);
+      if(m.espera>0) this.texto(String(Math.ceil(m.espera)), x+7, by+3, '#f4f4f4');
+      else this.texto('E', x+7, by+3, '#1a1c2c');
+    }
+  },
+
+  dibujarPuerta(d, cam){
+    const c = ctx, x = Math.round(d.x - cam), y = d.y;
+    if(x < -40 || x > VW+40) return;
+    c.fillStyle='#1a1c2c'; c.fillRect(x-2,y-4,28,36); c.fillStyle='#566c86'; c.fillRect(x,y-2,24,34);
+    c.fillStyle='#0d0f1a'; c.fillRect(x+3,y+2,18,30);
+    // luz interior
+    if(d.apertura>0){ c.fillStyle=`rgba(255,233,168,${0.6*d.apertura})`; c.fillRect(x+3,y+2,18,30); }
+    const h = Math.round(30*(1-d.apertura));
+    for(let i=0;i<h;i+=4){ c.fillStyle = (i/4)%2 ? '#333c57':'#94b0c2'; c.fillRect(x+3, y+2+i, 18, Math.min(4,h-i)); }
+    c.fillStyle = d.abierta ? '#38b764' : (d.espera>0 ? '#b13e53' : (Math.sin(G.t*4)>0?'#ffcd75':'#ef7d57'));
+    c.fillRect(x+9,y-8,6,4);
+    this.engranaje(c, x+12, y-14, 5, 8, G.t, '#ffcd75', '#1a1c2c', '#1a1c2c');
+  },
+
+  dibujar(){
+    const c = ctx;
+    c.save();
+    let cam = Math.round(G.camX);
+    if(G.temblor>0) c.translate(Math.round(rnd(-2,2)), Math.round(rnd(-2,2)));
+    if(!G.nivel){ this.tema = this.tema || 'fabrica'; if(!this.fondo) this.prepararTema('fabrica'); this.dibujarFondo(G.t*25); c.restore(); return; }
+    const N = G.nivel;
+    this.dibujarFondo(cam);
+    c.save(); c.translate(0, -Math.round(G.camY));   // mundo desplazado por la cámara vertical
+    this.dibujarMapa(cam);
+
+    // Puntos de control
+    N.controles.forEach(k => { const x = Math.round(k.x-cam); if(x<-20||x>VW+20) return;
+      c.fillStyle='#94b0c2'; c.fillRect(x+1,k.y,2,24); c.fillStyle='#1a1c2c'; c.fillRect(x-1,k.y+22,6,2);
+      const ond = Math.sin(k.ondea*6)*1.5;
+      c.fillStyle = k.activo ? '#38b764' : '#566c86';
+      c.beginPath(); c.moveTo(x+3,k.y+1); c.lineTo(x+13,k.y+4+ond); c.lineTo(x+3,k.y+8); c.fill(); });
+
+    N.mecanismos.forEach(m => this.dibujarMecanismo(m, cam));
+    if(N.puerta) this.dibujarPuerta(N.puerta, cam);
+
+    // Plataformas móviles
+    N.plataformas.forEach(pl => { const x = Math.round(pl.x-cam), y = Math.round(pl.y);
+      c.fillStyle='#1a1c2c'; c.fillRect(x,y,pl.w,pl.h+1); c.fillStyle='#41a6f6'; c.fillRect(x+1,y,pl.w-2,3); c.fillStyle='#29366f'; c.fillRect(x+1,y+3,pl.w-2,2);
+      this.engranaje(c, x+6, y+3, 3, 6, pl.x*0.2+pl.y*0.2, '#ffcd75'); this.engranaje(c, x+pl.w-6, y+3, 3, 6, -(pl.x*0.2+pl.y*0.2), '#ffcd75');
+      // cable de polea en la vertical
+      if(pl.eje==='y'){ c.fillStyle='#94b0c2'; c.fillRect(x+pl.w/2, 0, 1, y); } });
+
+    // Objetos
+    N.objetos.forEach(o => { if(o.cogido) return; const x = o.x-cam; if(x<-20||x>VW+20) return;
+      if(o.tipo==='tuerca'){
+        const s = Math.abs(Math.cos(o.fase*3)); const w = Math.max(1, Math.round(8*s));
+        c.fillStyle='#1a1c2c'; c.fillRect(Math.round(x+4-w/2)-1, o.y, w+2, 8);
+        c.fillStyle='#94b0c2'; c.fillRect(Math.round(x+4-w/2), o.y+1, w, 6); c.fillStyle='#f4f4f4'; c.fillRect(Math.round(x+4-w/2), o.y+1, Math.max(1,w/3), 2);
+        if(w>3){ c.fillStyle='#1a1c2c'; c.fillRect(Math.round(x+3), o.y+3, 2, 2); }
+      } else {
+        const by = o.y + 7 + Math.sin(o.fase*3)*2;
+        c.fillStyle = `rgba(255,205,117,${0.18+0.1*Math.sin(o.fase*5)})`; c.beginPath(); c.arc(x+7, by, 11, 0, Math.PI*2); c.fill();
+        this.engranaje(c, x+7, by, 7, 8, o.fase*2, '#ffcd75', '#8a3b2a', '#8a3b2a');
+        c.fillStyle='#fff'; c.fillRect(Math.round(x+4), Math.round(by-4), 2, 1);
+      }
+    });
+
+    // Enemigos
+    N.enemigos.forEach(e => {
+      if(!e.vivo && (e.muerte||0) > 0.4) return;
+      const x = e.x - cam; if(x<-30||x>VW+30) return;
+      c.save();
+      if(!e.vivo){ c.globalAlpha = 1 - e.muerte/0.4; c.translate(x+7, e.y+14); c.scale(1.3, 0.3); c.translate(-(x+7), -(e.y+14)); }
+      if(e.tipo==='andador'){
+        this.engranaje(c, x+7, e.y+7, 7.5, 8, e.ang, '#b13e53', '#1a1c2c', null);
+        c.fillStyle='#f4f4f4'; c.fillRect(Math.round(x+4), Math.round(e.y+4), 6, 5);
+        c.fillStyle='#1a1c2c'; c.fillRect(Math.round(x+(e.vx>0?7:4)), Math.round(e.y+5), 2, 3);
+        c.fillRect(Math.round(x+3), Math.round(e.y+3), 8, 1);   // ceja enfadada
+      } else {
+        const ex = Math.round(x), ey = Math.round(e.y);
+        c.fillStyle='#1a1c2c'; c.fillRect(ex+1,ey+2,12,8); c.fillStyle='#566c86'; c.fillRect(ex+2,ey+3,10,6);
+        c.fillStyle='#b13e53'; c.fillRect(ex+(e.dir>0?8:3),ey+4,3,3); c.fillStyle='#ffcd75'; c.fillRect(ex+(e.dir>0?9:4),ey+4,1,1);
+        c.fillStyle='#94b0c2'; c.fillRect(ex+6,ey-1,2,3);
+        const hel = Math.sin(G.t*40)>0; c.fillStyle='#f4f4f4'; c.fillRect(ex+(hel?1:4), ey-2, hel?12:6, 1);
+        c.fillStyle='#1a1c2c'; c.fillRect(ex+3,ey+10,2,2); c.fillRect(ex+9,ey+10,2,2);
+      }
+      c.restore();
+    });
+
+    // Jugador
+    const p = G.player;
+    const parpadeo = p.inmune > 0 && Math.floor(p.inmune*12)%2===0;
+    if(!parpadeo){
+      let sp = 'quieto';
+      if(!p.enSuelo) sp = 'salto';
+      else if(Math.abs(p.vx) > 10) sp = Math.floor(p.anim*10)%2 ? 'paso1' : 'paso2';
+      const img = this.sprites[sp][p.dir<0?1:0];
+      c.save();
+      if(p.saliendo){ const k = Math.min(1, p.anim*0.8); c.globalAlpha = 1-k; }
+      const bob = (sp==='quieto') ? Math.round(Math.sin(G.t*3)*0.5) : 0;
+      c.drawImage(img, Math.round(p.x - 3 - cam), Math.round(p.y - 2 + bob));
+      c.restore();
+    }
+
+    // Partículas y textos
+    N.particulas.forEach(q => { c.globalAlpha = Math.max(0, 1 - q.t/q.vida); c.fillStyle = q.color; c.fillRect(Math.round(q.x-cam), Math.round(q.y), q.s, q.s); });
+    c.globalAlpha = 1;
+    N.textos.forEach(t => this.texto(t.txt, t.x - cam, t.y, t.color));
+    c.restore();
+
+    c.restore();
+    if(G.flash){ c.fillStyle = G.flash.color; c.globalAlpha = Math.max(0, G.flash.t)*0.6; c.fillRect(0,0,VW,VH); c.globalAlpha = 1; }
+  }
+};
+
+/* ======================================================================
+   9. INTERFAZ (HUD, menús, ventanas)
+   ====================================================================== */
+const UI = {
+  cache: {},
+  mostrar(id){ $(id).classList.add('show'); },
+  ocultar(id){ $(id).classList.remove('show'); },
+  set(id, v){ if(this.cache[id] !== v){ this.cache[id] = v; $(id).textContent = v; } },
+
+  actualizarHUD(forzar, perdida){
+    const N = G.nivel; if(!N) return;
+    const clave = G.vidas+'/'+G.vidasMax;
+    if(forzar || this.cache.vidas !== clave){
+      this.cache.vidas = clave;
+      let h = ''; for(let i=0;i<G.vidasMax;i++) h += `<span class="bat ${i<G.vidas?'on':''} ${perdida && i===G.vidas?'lost':''}"></span>`;
+      $('hudLives').innerHTML = h;
+    }
+    this.set('hudScore', String(G.puntos).padStart(6,'0'));
+    this.set('hudLevel', (G.nivelIdx+1)+'/'+NIVELES.length);
+    this.set('hudGears', N.engranajesCogidos+'/'+N.engranajesTotal);
+    this.set('hudBolts', String(G.stats.tuercas));
+    this.set('hudTime', fmtTime(G.tiempo));
+    const meta = N.puerta ? N.puerta.x : N.ancho;
+    const prog = clamp((G.player.x - N.spawn.x) / Math.max(1, meta - N.spawn.x), 0, 1)*100;
+    const pr = prog.toFixed(1)+'%';
+    if(this.cache.prog !== pr){ this.cache.prog = pr; $('hudProgBar').style.width = pr; $('hudProgBot').style.left = pr; }
+  },
+
+  banner(a, b, c){
+    $('bannerTop').textContent = a; $('bannerTitle').textContent = b; $('bannerSub').textContent = c || '';
+    const el = $('banner'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  },
+
+  toast(txt){
+    const el = $('toast'); el.textContent = txt; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(this._toast); this._toast = setTimeout(() => el.classList.remove('show'), 2200);
+  },
+
+  mostrarPregunta(a){
+    const q = a.q;
+    $('qTipo').textContent = a.opc.tipo;
+    $('qCat').textContent = CATEGORIAS[q.categoria];
+    $('qDif').textContent = '★'.repeat(q.dificultad) + '☆'.repeat(3-q.dificultad);
+    $('qText').textContent = q.enunciado;
+    const cont = $('qOpts'); cont.innerHTML = '';
+    a.orden.forEach((orig, i) => {
+      const b = document.createElement('button');
+      b.className = 'opt'; b.innerHTML = `<b>${i+1}</b><span></span>`;
+      b.querySelector('span').textContent = q.opciones[orig];
+      b.addEventListener('click', () => Quiz.responder(i));
+      cont.appendChild(b);
+    });
+    $('qFeedback').classList.add('hidden');
+    $('qHint').style.display = '';
+    $('qPanel').classList.remove('ok','ko');
+    this.mostrar('scrQuestion');
+  },
+
+  resultadoPregunta(a, elegida){
+    const botones = [...$('qOpts').children];
+    botones.forEach((b,i) => { b.disabled = true; if(i===a.correcta) b.classList.add('right'); else if(i===elegida) b.classList.add('wrong'); });
+    const v = $('qVerdict');
+    v.className = a.acierto ? 'ok' : 'ko';
+    v.textContent = a.acierto ? `✔ ¡CORRECTO!  +${a.puntos} puntos` : '✘ INCORRECTO';
+    $('qExp').textContent = a.q.explicacion;
+    $('qFeedback').classList.remove('hidden');
+    $('qHint').style.display = 'none';
+    const panel = $('qPanel'); panel.classList.remove('ok','ko'); void panel.offsetWidth; panel.classList.add(a.acierto?'ok':'ko');
+    setTimeout(() => $('qContinue').focus({preventScroll:true}), 650);
+  },
+
+  mostrarNivelCompletado(r){
+    const ultimo = G.nivelIdx >= NIVELES.length-1;
+    $('lvTitle').textContent = ultimo ? '¡FÁBRICA REPARADA!' : '¡MUNDO COMPLETADO!';
+    const tot = r.ok + r.ko;
+    $('lvBody').innerHTML = `
+      <p style="text-align:center;color:var(--aqua)">${NIVELES[G.nivelIdx].nombre}</p>
+      <div class="stats-grid">
+        <div class="stat"><div class="v">${r.puntosNivel}</div><div class="l">PUNTOS DEL MUNDO</div></div>
+        <div class="stat"><div class="v" style="color:var(--lime)">${r.ok}</div><div class="l">ACIERTOS</div></div>
+        <div class="stat"><div class="v" style="color:#ff6b81">${r.ko}</div><div class="l">FALLOS</div></div>
+        <div class="stat"><div class="v">${fmtTime(r.tiempo)}</div><div class="l">TIEMPO</div></div>
+        <div class="stat"><div class="v">${r.eng}/${r.engT}</div><div class="l">ENGRANAJES</div></div>
+        <div class="stat"><div class="v">${tot ? Math.round(r.ok/tot*100) : 0}%</div><div class="l">% ACIERTOS</div></div>
+      </div>
+      <p style="text-align:center">Bonus de tiempo: <b style="color:var(--yellow)">+${r.bonusTiempo}</b> · Bonus de baterías: <b style="color:var(--yellow)">+${r.bonusVidas}</b></p>`;
+    $('btnNext').textContent = ultimo ? 'VER RESULTADOS ▶' : 'SIGUIENTE MUNDO ▶';
+    this.mostrar('scrLevel');
+    setTimeout(() => $('btnNext').focus({preventScroll:true}), 300);
+  },
+
+  mostrarResultados(victoria){
+    const st = G.stats;
+    const pct = st.respondidas ? Math.round(st.aciertos/st.respondidas*100) : 0;
+    const record = parseInt(store.get('mj_record')||'0',10);
+    const nuevoRecord = G.puntos > record;
+    if(nuevoRecord) store.set('mj_record', G.puntos);
+    const cats = Object.entries(st.porCat).map(([k,v]) => ({k, ...v, pct: v.ok/v.total}));
+    const dominio = cats.filter(c => c.pct >= 0.5).sort((a,b) => b.pct-a.pct || b.ok-a.ok).slice(0,3);
+    const repasar = cats.filter(c => c.pct < 0.5).sort((a,b) => a.pct-b.pct || b.total-a.total).slice(0,3);
+    const color = p => p>=0.75 ? 'var(--green)' : p>=0.5 ? 'var(--yellow)' : 'var(--red)';
+    const barras = cats.sort((a,b)=>b.pct-a.pct).map(c => `
+      <div class="barrow"><span>${CATEGORIAS[c.k]}</span><div class="bar"><i style="width:${Math.round(c.pct*100)}%;background:${color(c.pct)}"></i></div><span>${c.ok}/${c.total}</span></div>`).join('');
+    $('resTitle').textContent = victoria ? '¡MISIÓN CUMPLIDA!' : 'FIN DE LA PARTIDA';
+    $('resTitle').style.color = victoria ? 'var(--lime)' : '#ff6b81';
+    $('resBody').innerHTML = `
+      <p style="text-align:center">${victoria ? 'BOLT-01 ha reparado la fábrica. ¡Gran trabajo de ingeniería!' : 'BOLT-01 se ha quedado sin baterías. ¡Repasa y vuelve a intentarlo!'}</p>
+      <div class="stats-grid">
+        <div class="stat"><div class="v">${G.puntos}</div><div class="l">PUNTUACIÓN ${nuevoRecord?'· ¡RÉCORD!':''}</div></div>
+        <div class="stat"><div class="v">${fmtTime(G.tiempo)}</div><div class="l">TIEMPO</div></div>
+        <div class="stat"><div class="v">${st.respondidas}</div><div class="l">PREGUNTAS</div></div>
+        <div class="stat"><div class="v" style="color:var(--lime)">${st.aciertos}</div><div class="l">ACIERTOS</div></div>
+        <div class="stat"><div class="v" style="color:#ff6b81">${st.fallos}</div><div class="l">ERRORES</div></div>
+        <div class="stat"><div class="v">${pct}%</div><div class="l">% ACIERTOS</div></div>
+      </div>
+      <h3>LO QUE MEJOR DOMINAS</h3>
+      <p style="text-align:center">${dominio.length ? dominio.map(c=>'<span class="medal">★</span> '+CATEGORIAS[c.k]).join(' &nbsp; ') : 'Todavía ninguno con más de la mitad de aciertos.'}</p>
+      ${repasar.length ? `<h3 style="color:var(--orange)">PARA REPASAR</h3><p style="text-align:center">${repasar.map(c=>CATEGORIAS[c.k]).join(' · ')}</p>` : ''}
+      ${barras ? `<h3>DETALLE POR CONTENIDO</h3><div class="bars">${barras}</div>` : ''}
+      <p style="text-align:center;font-size:calc(var(--u)*5);color:var(--steel);margin-top:calc(var(--u)*4)">Dificultad: ${DIFICULTADES[OPCIONES.dificultad].nombre} · Engranajes: ${st.engranajes} · Tuercas: ${st.tuercas} · Enemigos: ${st.enemigos}</p>`;
+    $('hud').classList.remove('show');
+    this.ocultar('scrQuestion'); this.ocultar('scrLevel');
+    this.mostrar('scrResults');
+    setTimeout(() => $('btnAgain').focus({preventScroll:true}), 300);
+  },
+
+  actualizarRecord(){
+    const r = parseInt(store.get('mj_record')||'0',10);
+    $('recordTxt').textContent = r ? 'RÉCORD: '+r+' PUNTOS' : '';
+  }
+};
+
+/* ---------- Título pixelado ---------- */
+function dibujarTitulo(){
+  const cv = $('titleCanvas'), w = 132, h = 22;
+  cv.width = w; cv.height = h;
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  const x = t.getContext('2d');
+  x.font = 'bold 15px "Courier New", monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#fff'; x.fillText('MECHANIC JUMP', w/2, h/2+1);
+  const src = x.getImageData(0,0,w,h).data;
+  const mask = (i,j) => i>=0 && j>=0 && i<w && j<h && src[(j*w+i)*4+3] > 120;
+  const out = cv.getContext('2d'), img = out.createImageData(w,h);
+  for(let j=0;j<h;j++) for(let i=0;i<w;i++){
+    const k = (j*w+i)*4; let col = null;
+    if(mask(i,j)){ const f = j/h; col = f<0.45 ? [255,205,117] : f<0.6 ? [239,125,87] : [177,62,83]; if(mask(i,j-1)===false) col=[255,240,200]; }
+    else if(mask(i-1,j)||mask(i+1,j)||mask(i,j-1)||mask(i,j+1)||mask(i-1,j-1)||mask(i+1,j+1)) col = [26,28,44];
+    if(col){ img.data[k]=col[0]; img.data[k+1]=col[1]; img.data[k+2]=col[2]; img.data[k+3]=255; }
+  }
+  out.putImageData(img,0,0);
+}
+
+/* ---------- Flujo de partida ---------- */
+function nuevaPartida(){
+  Sonido.init();
+  const d = DIFICULTADES[OPCIONES.dificultad];
+  G.vidas = G.vidasMax = d.vidas;
+  G.puntos = 0; G.tiempo = 0;
+  G.stats = nuevasStats();
+  Quiz.usadas.clear(); Quiz.vaciar();
+  ['scrMenu','scrResults','scrLevel','scrPause','scrQuestion','scrHelp','scrCredits'].forEach(s=>UI.ocultar(s));
+  empezarNivel(OPCIONES.nivelInicial);
+}
+function empezarNivel(idx){
+  if(document.activeElement) document.activeElement.blur();
+  G.estado = 'jugando';
+  cargarNivel(idx);
+  // Foto del estado al empezar el nivel (para "Reiniciar nivel")
+  G.foto = { vidas:G.vidas, puntos:G.puntos, tiempo:G.tiempo, stats:JSON.parse(JSON.stringify(G.stats)) };
+  $('hud').classList.add('show');
+  UI.cache = {}; UI.actualizarHUD(true);
+}
+function reiniciarNivel(){
+  const f = G.foto;
+  G.vidas = f.vidas; G.puntos = f.puntos; G.tiempo = f.tiempo; G.stats = JSON.parse(JSON.stringify(f.stats));
+  Quiz.vaciar(); UI.ocultar('scrPause'); UI.ocultar('scrQuestion');
+  empezarNivel(G.nivelIdx);
+}
+function pausar(){ if(G.estado!=='jugando') return; G.estado='pausa'; UI.mostrar('scrPause'); setTimeout(()=>$('btnResume').focus({preventScroll:true}),50); }
+function reanudar(){ if(G.estado!=='pausa') return; UI.ocultar('scrPause'); G.estado='jugando'; Input.limpiarPulsaciones(); }
+function irAlMenu(){
+  Quiz.vaciar(); G.estado='menu'; G.nivel=null; Render.prepararTema('fabrica');
+  ['scrPause','scrResults','scrLevel','scrQuestion'].forEach(s=>UI.ocultar(s));
+  $('hud').classList.remove('show'); UI.actualizarRecord(); UI.mostrar('scrMenu');
+}
+
+/* ---------- Botones ---------- */
+function prepararBotones(){
+  $('btnPlay').onclick = nuevaPartida;
+  $('btnHelp').onclick = () => { UI.ocultar('scrMenu'); UI.mostrar('scrHelp'); };
+  $('btnCredits').onclick = () => { UI.ocultar('scrMenu'); UI.mostrar('scrCredits'); };
+  document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { UI.ocultar('scrHelp'); UI.ocultar('scrCredits'); UI.mostrar('scrMenu'); });
+  const seg = (id, clave) => $(id).querySelectorAll('button').forEach(b => b.onclick = () => {
+    $(id).querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    OPCIONES[clave] = clave==='nivelInicial' ? parseInt(b.dataset.v,10) : b.dataset.v;
+  });
+  $('segLevel').innerHTML = NIVELES.map((n,i)=>`<button data-v="${i}" class="${i===0?'on':''}" title="${n.nombre}">MUNDO ${i+1}</button>`).join('');
+  seg('segDif','dificultad'); seg('segLevel','nivelInicial');
+  $('btnPause').onclick = () => G.estado==='jugando' ? pausar() : reanudar();
+  $('btnMute').onclick = () => { OPCIONES.sonido = !OPCIONES.sonido; $('btnMute').textContent = OPCIONES.sonido ? '♪' : '×'; };
+  $('btnResume').onclick = reanudar;
+  $('btnRestart').onclick = reiniciarNivel;
+  $('btnToMenu').onclick = irAlMenu;
+  $('qContinue').onclick = () => Quiz.cerrar();
+  $('btnNext').onclick = () => {
+    UI.ocultar('scrLevel');
+    if(G.nivelIdx < NIVELES.length-1) empezarNivel(G.nivelIdx+1);
+    else { G.estado='fin'; UI.mostrarResultados(true); }
+  };
+  $('btnAgain').onclick = nuevaPartida;
+  $('btnResMenu').onclick = irAlMenu;
+
+  // Controles táctiles
+  document.querySelectorAll('.tbtn').forEach(b => {
+    const k = b.dataset.key;
+    const on = e => { e.preventDefault(); Sonido.init(); try{ b.setPointerCapture(e.pointerId); }catch(_){} pulsarControl(k,true,false); b.classList.add('on'); };
+    const off = e => { e.preventDefault(); Input[k] = false; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', on);
+    ['pointerup','pointercancel','lostpointercapture'].forEach(ev => b.addEventListener(ev, off));
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  });
+  const tactil = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  if(tactil){ $('touch').classList.add('show'); $('qHint').textContent = 'Toca una respuesta'; }
+  document.addEventListener('contextmenu', e => { if(e.target.closest('#stage')) e.preventDefault(); });
+}
+
+/* ---------- Escalado responsive ---------- */
+function ajustarTamano(){
+  const s = Math.max(0.5, Math.min(window.innerWidth/VW, window.innerHeight/VH));
+  const ancho = Math.floor(VW*s);
+  $('stage').style.width = ancho+'px';
+  $('stage').style.height = Math.floor(VH*s)+'px';
+  // la interfaz (textos, botones) depende del ancho de pantalla, no del zoom del juego
+  document.documentElement.style.setProperty('--u', (ancho/600)+'px');
+}
+
+/* ======================================================================
+   10. BUCLE PRINCIPAL (paso fijo)
+   ====================================================================== */
+const PASO = 1/60;
+let acumulado = 0, ultimo = performance.now();
+function bucle(ahora){
+  acumulado += Math.min(0.1, (ahora - ultimo)/1000);
+  ultimo = ahora;
+  let pasos = 0;
+  while(acumulado >= PASO && pasos < 6){ actualizar(PASO); acumulado -= PASO; pasos++; }
+  Render.dibujar();
+  requestAnimationFrame(bucle);
+}
+
+// Arranque
+Render.init();
+Render.prepararTema('fabrica');
+dibujarTitulo();
+prepararBotones();
+ajustarTamano();
+UI.actualizarRecord();
+window.addEventListener('resize', ajustarTamano);
+requestAnimationFrame(bucle);
+
+// Acceso para depuración desde la consola del navegador
+window.MJ = { G, Quiz, Eventos, NIVELES, PREGUNTAS, OPCIONES, Input };
+</script>
+</body>
+</html>
